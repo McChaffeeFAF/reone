@@ -111,6 +111,14 @@ public:
      */
     void playDialogAnimation(int id, bool looping);
     /**
+     * Shows \p animation, a clip of the stunt model a conversation gives the
+     * placeable, for animation \p id at the stunt model's \p scale: as a loop,
+     * or once and then the default pose. A world-space cut clip plays with
+     * the model at the world origin. The placeable keeps the clip until
+     * showStateAnimation drops it.
+     */
+    void playStuntAnimation(std::shared_ptr<graphics::Animation> animation, float scale, int id, bool looping);
+    /**
      * The placeable takes animation \p animation as its state. When the model
      * has the state's loop and does not show it already, the swing from the
      * loop shown to it plays first (opening, closing, switching on or off,
@@ -125,7 +133,11 @@ public:
     float animationLength(int id) const;
     /** Animation \p id plays once on the placeable: a one-shot cut clip or row. */
     bool playsAnimationOnce(int id) const;
-    /** Shows the loop of the placeable's own animation state again, as a conversation lets it go. */
+    /**
+     * Shows the loop of the placeable's own animation state again, as a
+     * conversation lets it go. A stunt clip it was given stops, and the model
+     * returns to where the placeable stands, even when it lacks the loop.
+     */
     void showStateAnimation();
 
     // Traps
@@ -296,7 +308,7 @@ public:
     void onClosed(uint32_t closerId);
     void runOnUsed(std::shared_ptr<Object> usedBy);
     /**
-     * The creature that last used this placeable, as GetLastUsedBy reports it
+     * The object that last used this placeable, as GetLastUsedBy reports it
      * outside the OnUsed script too (a conversation the use starts tests it
      * in its conditions); kObjectInvalid before any use.
      */
@@ -360,7 +372,6 @@ public:
         std::optional<DamageReaction> reaction) override;
 
 private:
-    uint32_t _lastUsedBy {script::kObjectInvalid};
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
 
@@ -411,6 +422,7 @@ private:
     uint8_t _will {0};
     uint8_t _ref {0};
     uint32_t _lastEnteredId {script::kObjectInvalid};
+    uint32_t _lastUsedBy {script::kObjectInvalid};
     bool _hasInventory {false};
     bool _useSearch {false};
     bool _partyInteract {false};
@@ -447,6 +459,8 @@ private:
     std::string _openStateLoop;
     /** The animation whose loop the model shows; -1 while it shows none of its own. */
     int _shownAnimation {-1};
+    /** The stunt model's clip a conversation gave the placeable, held while the model may play it. */
+    std::shared_ptr<graphics::Animation> _stuntAnimation;
     std::shared_ptr<scene::WalkmeshSceneNode> _walkmesh;
     /** The placeable light its appearance carries, if any. */
     std::shared_ptr<scene::SceneNode> _light;

@@ -423,8 +423,12 @@ public:
                                bool queue,
                                bool overlay) override;
     void removeMinigameAnimation(const MinigameActor &actor, const std::string &name) override;
-    void playMinigameSound(const std::string &resRef, const glm::vec3 &position) override;
-    void onMinigameActorDied(const MinigameActor &actor) override;
+    void playMinigameSound(const MinigameActor &actor, const std::string &resRef, float gain) override;
+    /** A fighter's death plays its "die" animation; returns how long that is. */
+    float onMinigameActorDied(const MinigameActor &actor) override;
+    /** SWMG_SetCameraClip: the turret camera takes the new clip planes. */
+    void setMinigameCameraClip(float nearClip, float farClip) override;
+    /** Draws the bolt of a player's gun bank; the session has played its fire sound. */
     void onMinigameGunFired(const MinigameActor &actor, size_t bankIndex) override;
 
     // END IMinigameView
@@ -519,11 +523,20 @@ private:
     size_t _hitsLanded {0};
     size_t _hitsTaken {0};
 
-    // Local key state feeding the input seam.
-    int _keyPitch {0};
-    int _keyYaw {0};
+    // Local key state feeding the input seam. The aim keys are held as upstream
+    // holds them: opposite keys cancel, and one let go leaves the other.
+    MinigameKeys _keys;
     bool _fireKey {false};
     bool _fireButton {false};
+
+    // The camera's field of view and clip planes; SWMG_SetCameraClip changes the planes.
+    float _fovDegrees {0.0f};
+    float _nearClip {0.0f};
+    float _farClip {0.0f};
+
+    // The aim last reported to the session as the player offset (degrees). An
+    // offset the scripts set since (SWMG_SetPlayerOffset) moves the aim.
+    glm::vec3 _reportedAim {0.0f};
 
     // Loading
 
@@ -566,7 +579,8 @@ private:
                      const glm::quat &orientation,
                      bool fromPlayer,
                      size_t shooterActor);
-    void playSound(const std::string &resRef);
+    /** In the player's sound group, or the minigame enemies' (minigameSoundGroup). */
+    void playSound(const std::string &resRef, bool player, float gain = 1.0f);
     std::vector<scene::ModelSceneNode *> playerModels();
     Enemy *enemyForActor(const MinigameActor &actor);
 
@@ -581,6 +595,8 @@ private:
     // Input
 
     void publishInput();
+    /** The aim rates the held keys give, into the input seam. */
+    void publishAimKeys();
     /** 1 for up to pitch up, -1 while the minigame axis is reversed (upstream). */
     int pitchSign() const;
     bool handleKeyDown(const input::KeyEvent &event);

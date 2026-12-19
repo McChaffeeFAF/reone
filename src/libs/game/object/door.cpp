@@ -107,6 +107,9 @@ void Door::deserialize(
     }
     if (utd) {
         deserializeAll(*utd, SerializedIdentityContext::templateResource(templateRes));
+        // A door made from its template holds no more vitality than its
+        // maximum, whatever current vitality the template records.
+        _currentHitPoints = std::min(_currentHitPoints, _hitPoints);
         std::vector<std::string> entryFields {kEntryFields};
         if (_game.isTSL()) {
             entryFields.insert(entryFields.end(), kEntryFieldsTSL.begin(), kEntryFieldsTSL.end());
@@ -171,7 +174,7 @@ void Door::deserializeAll(
                 _state = DoorState::Opened2;
                 break;
             default:
-                warn(str(boost::format("Door: unsupported OpenState %d, treating as closed") % static_cast<int>(openState)));
+                warn(str(boost::format("Door: unsupported OpenState %d, treating as closed") % static_cast<int>(openState)), LogChannel::Game);
                 _state = DoorState::Closed;
                 break;
             }
@@ -444,7 +447,7 @@ bool Door::isSelectable() const {
 void Door::damage(
     int amount,
     const std::shared_ptr<Object> &damager) {
-    if (isDead() || _plot || _notBlastable) {
+    if (isDead() || _plot) {
         return;
     }
     if (amount <= 0) {
@@ -1170,8 +1173,7 @@ bool canBashDoor(const Door &door) {
            !door.isOpen() &&
            door.isSelectable() &&
            !door.isDead() &&
-           !door.plotFlag() &&
-           !door.isNotBlastable();
+           !door.plotFlag();
 }
 
 bool canBashDoor(const Door &door, const Creature &, const IReputes &) {

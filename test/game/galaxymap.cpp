@@ -319,7 +319,7 @@ TEST_F(GalaxyMapFixture, the_preview_follows_the_chosen_destination) {
     EXPECT_NE(first.get(), second.get());
 }
 
-TEST_F(GalaxyMapFixture, choosing_the_same_destination_again_restarts_its_preview) {
+TEST_F(GalaxyMapFixture, choosing_the_chosen_destination_again_leaves_its_preview_alone) {
     useRealSceneGraph();
     auto planet01 = newPreviewModel("planet_01");
     ON_CALL(_engine.resourceModule().models(), get("planet_01")).WillByDefault(Return(planet01));
@@ -338,11 +338,11 @@ TEST_F(GalaxyMapFixture, choosing_the_same_destination_again_restarts_its_previe
 
     GalaxyMapTestAccess::select(*_map, 0);
 
-    // The same model is still the preview, and its intro is playing from the top.
+    // The same model is still the preview, and its intro is not played again.
     EXPECT_EQ(node.get(), GalaxyMapTestAccess::planetModelNode(*_map).get());
     ASSERT_FALSE(node->animationChannels().empty());
-    EXPECT_FLOAT_EQ(0.0f, node->animationChannels().front().time);
-    EXPECT_FALSE(node->isAnimationFinished());
+    EXPECT_FLOAT_EQ(1.0f, node->animationChannels().front().time);
+    EXPECT_TRUE(node->isAnimationFinished());
 }
 
 TEST_F(GalaxyMapFixture, revisiting_a_destination_reuses_its_cached_preview_and_restarts_it) {
@@ -926,8 +926,9 @@ TEST_F(TSLGalaxyMapFixture, escape_leaves_the_map_without_travelling_or_rolling_
 TEST(GalaxyMapShowGuards, the_map_only_takes_over_a_screen_it_can_return_to) {
     EXPECT_TRUE(Game::canPanelTakeScreenFrom(Game::Screen::None));
     EXPECT_TRUE(Game::canPanelTakeScreenFrom(Game::Screen::InGame));
-    EXPECT_TRUE(Game::canPanelTakeScreenFrom(Game::Screen::InGameMenu));
-    EXPECT_TRUE(Game::canPanelTakeScreenFrom(Game::Screen::Conversation));
+
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::InGameMenu));
+    EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::Conversation));
 
     EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::GalaxyMap));
     EXPECT_FALSE(Game::canPanelTakeScreenFrom(Game::Screen::MainMenu));

@@ -54,6 +54,30 @@ public:
     /** Scales how opaque the emitter draws its particles (presentation only). */
     void setAlphaScale(float scale) { _alphaScale = scale; }
 
+    /** The values an animation can key on an emitter. */
+    static constexpr graphics::ControllerType kAnimatedFloats[] {
+        graphics::ControllerTypes::birthrate, graphics::ControllerTypes::randomBirthRate, graphics::ControllerTypes::lifeExp,
+        graphics::ControllerTypes::xSize, graphics::ControllerTypes::ySize, graphics::ControllerTypes::fps,
+        graphics::ControllerTypes::frameStart, graphics::ControllerTypes::frameEnd, graphics::ControllerTypes::spread,
+        graphics::ControllerTypes::velocity, graphics::ControllerTypes::randVel, graphics::ControllerTypes::grav,
+        graphics::ControllerTypes::sizeStart, graphics::ControllerTypes::sizeMid, graphics::ControllerTypes::sizeEnd,
+        graphics::ControllerTypes::alphaStart, graphics::ControllerTypes::alphaMid, graphics::ControllerTypes::alphaEnd,
+        graphics::ControllerTypes::percentStart, graphics::ControllerTypes::percentMid, graphics::ControllerTypes::percentEnd,
+        graphics::ControllerTypes::blurLength, graphics::ControllerTypes::lightingDelay, graphics::ControllerTypes::lightingRadius,
+        graphics::ControllerTypes::lightingScale, graphics::ControllerTypes::lightingSubDiv,
+        // Ours: the rest of the controllers our emitter simulates.
+        graphics::ControllerTypes::mass, graphics::ControllerTypes::drag, graphics::ControllerTypes::bounceCo,
+        graphics::ControllerTypes::particleRot, graphics::ControllerTypes::p2pBezier2, graphics::ControllerTypes::p2pBezier3,
+        graphics::ControllerTypes::sizeStartY, graphics::ControllerTypes::sizeMidY, graphics::ControllerTypes::sizeEndY};
+    static constexpr graphics::ControllerType kAnimatedVectors[] {
+        graphics::ControllerTypes::colorStart, graphics::ControllerTypes::colorMid, graphics::ControllerTypes::colorEnd};
+
+    /** A value of kAnimatedFloats or kAnimatedVectors; another controller reads 0 and sets nothing. */
+    float animatedFloat(graphics::ControllerType type) const;
+    void setAnimatedFloat(graphics::ControllerType type, float value);
+    glm::vec3 animatedVector(graphics::ControllerType type) const;
+    void setAnimatedVector(graphics::ControllerType type, glm::vec3 value);
+
     void detonate();
     void rearmSingle();
 
@@ -102,8 +126,16 @@ public:
     glm::vec3 p2pTargetAxis() const;
 
     /**
-     * Apply the values the playing animation keys for this emitter. Controllers
-     * the animation does not key return to the geometry (rest) value.
+     * Ours: values an animation keyed on the last update and does not key now
+     * (bits of kAnimatedFloats / kAnimatedVectors) return to the geometry
+     * (rest) value. Called by the model after it applies this update's keys.
+     */
+    void restoreUnkeyedValues(uint64_t floatsKeyed, uint32_t vectorsKeyed);
+
+    /**
+     * Ours (kept for tests and tools): sets the given controller values as an
+     * animation keying them would; values it keyed before and does not now
+     * return to rest.
      */
     void applyAnimatedControllers(
         const std::vector<std::pair<uint16_t, float>> &floats,
@@ -112,6 +144,7 @@ public:
 private:
     float _alphaScale {1.0f};
 
+    // A value the model does not key starts at zero.
     template <class T>
     struct StartMidEnd {
         // Zero until a controller sets them: an unset height ramp read as
@@ -173,7 +206,8 @@ private:
     /** Geometry values of every controller, restored when no animation keys them. */
     std::unordered_map<uint16_t, float> _restFloats;
     std::unordered_map<uint16_t, glm::vec3> _restVectors;
-    bool _animatedLastUpdate {false};
+    uint64_t _keyedFloatsLastUpdate {0}; /**< ours: see restoreUnkeyedValues */
+    uint32_t _keyedVectorsLastUpdate {0};
 
     // Motion of the emitter between updates, for the inherit flags and trails
 
@@ -186,7 +220,6 @@ private:
     float _blurVelocityAge {0.0f};
     float _lastDt {0.0f};
     glm::vec3 _windVelocity {0.0f};
-    float _windTime {0.0f};
     std::optional<float> _groundHeight;
     float _groundSampleTimer {0.0f};
 
@@ -205,6 +238,11 @@ private:
     void onAbsoluteTransformChanged() override;
     void updateMotion(float dt);
     SceneNode *owner() const;
+    /** The plain member behind a key of kAnimatedFloats or kAnimatedVectors, or null. */
+    float *animatedFloatMember(graphics::ControllerType type);
+    const float *animatedFloatMember(graphics::ControllerType type) const;
+    glm::vec3 *animatedVectorMember(graphics::ControllerType type);
+    const glm::vec3 *animatedVectorMember(graphics::ControllerType type) const;
 
     void spawnParticles(float dt);
     void removeExpiredParticles(float dt);

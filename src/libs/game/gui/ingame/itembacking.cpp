@@ -322,21 +322,14 @@ public:
         }
     }
 
-    // A member who is down cannot take control. Browsing the roster changes
-    // no one.
-    void changeCharacter(int member) override {
-        if (_browseRoster) {
-            return;
-        }
-        if (member < 0) {
-            _game.party().selectNextStandingMember();
-            return;
-        }
-        auto creature = _game.party().getMember(member);
-        if (!creature || creature->isDead() || creature->isTemporarilyDead()) {
-            return;
-        }
-        _game.party().setPartyLeaderByIndex(member);
+    // Browsing the roster changes no one. The menus' changes make no select
+    // sound of the new leader's; the screen sounds them.
+    bool changeCharacter(int place) override {
+        return !_browseRoster && _game.party().changeToMember(place, false);
+    }
+
+    bool stepCharacter(int count) override {
+        return !_browseRoster && _game.party().changeToNextLivingMember(count, false);
     }
 
     void previousCharacter() override {
@@ -424,6 +417,10 @@ public:
             _viewedNewItems.emplace_back(item);
         }
     }
+
+    InventoryFilter filter() const override { return _game.inventoryFilter(); }
+
+    void setFilter(InventoryFilter filter) override { _game.setInventoryFilter(filter); }
 
     void markViewedItemsSeen() override {
         for (const auto &reference : _viewedNewItems) {

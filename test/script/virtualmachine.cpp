@@ -41,7 +41,7 @@ TEST(VirtualMachine, should_run_script_program__degenerate) {
     auto result = machine.run();
 
     // then
-    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, result);
 }
 
 TEST(VirtualMachine, should_run_script_program__boolean_logic) {
@@ -147,7 +147,7 @@ TEST(VirtualMachine, should_run_script_program__math) {
     auto result = machine.run();
 
     // then
-    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, result);
     EXPECT_EQ(1, machine.getStackSize());
     EXPECT_NEAR(-14.4f, machine.getStackVariable(0).floatValue, 1e-5);
 }
@@ -199,6 +199,37 @@ TEST(VirtualMachine, should_run_script_program__comparisons) {
 
     // then
     EXPECT_EQ(8, result);
+}
+
+TEST(VirtualMachine, should_compare_strings_without_the_case_of_a_to_z) {
+    // given
+    auto program = std::make_shared<ScriptProgram>("some_program");
+    program->add(Instruction::newCONSTS("pooldroid"));
+    program->add(Instruction::newCONSTS("PoolDroid"));
+    program->add(Instruction(InstructionType::EQUALSS)); // 1
+    program->add(Instruction::newCONSTS("igear"));
+    program->add(Instruction::newCONSTS("Igear"));
+    program->add(Instruction(InstructionType::NEQUALSS)); // 1, 0
+    program->add(Instruction::newCONSTS("caf\xe9"));
+    program->add(Instruction::newCONSTS("CAF\xc9"));
+    program->add(Instruction(InstructionType::EQUALSS)); // 1, 0, 0
+    program->add(Instruction::newCONSTI(1));
+    program->add(Instruction::newCONSTS("Tag"));
+    program->add(Instruction::newCONSTI(1));
+    program->add(Instruction::newCONSTS("TAG"));
+    program->add(Instruction::newEQUALTT(8)); // 1, 0, 0, 1
+    program->add(Instruction(InstructionType::ADDII));
+    program->add(Instruction(InstructionType::ADDII));
+    program->add(Instruction(InstructionType::ADDII)); // 2
+
+    auto context = std::make_unique<ExecutionContext>();
+    auto machine = VirtualMachine(program, std::move(context));
+
+    // when
+    auto result = machine.run();
+
+    // then
+    EXPECT_EQ(2, result);
 }
 
 TEST(VirtualMachine, should_run_script_program__loop) {
@@ -291,11 +322,29 @@ TEST(VirtualMachine, should_run_script_program__action) {
     auto result = machine.run();
 
     // then
-    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, result);
     EXPECT_EQ(1ll, routine->invokeInvocations().size());
     auto &invocation = routine->invokeInvocations();
     EXPECT_EQ(std::string("some_tag"), std::get<0>(invocation[0])[0].strValue);
     EXPECT_EQ(1, std::get<0>(invocation[0])[1].intValue);
+}
+
+TEST(VirtualMachine, should_halt_at_an_action_without_routines) {
+    // given
+    auto program = std::make_shared<ScriptProgram>("some_program");
+    program->add(Instruction::newCONSTI(1));
+    program->add(Instruction::newACTION(0, 1));
+    program->add(Instruction::newCONSTI(2));
+
+    auto context = std::make_unique<ExecutionContext>();
+    auto machine = VirtualMachine(program, std::move(context));
+
+    // when
+    auto result = machine.run();
+
+    // then
+    EXPECT_EQ(0, result);
+    EXPECT_EQ(1, machine.getStackSize());
 }
 
 TEST(VirtualMachine, should_run_script_program__action_with_vectors) {
@@ -325,7 +374,7 @@ TEST(VirtualMachine, should_run_script_program__action_with_vectors) {
     auto result = machine.run();
 
     // then
-    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, result);
     EXPECT_EQ(3, machine.getStackSize());
     // The returned vector lies as the argument did: x deepest, z on top.
     EXPECT_NEAR(5.0f, machine.getStackVariable(0).floatValue, 1e-5);
@@ -372,7 +421,7 @@ TEST(VirtualMachine, should_pass_a_returned_vector_to_the_next_routine_unchanged
     auto result = machine.run();
 
     // then
-    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, result);
     EXPECT_EQ(0, machine.getStackSize());
     ASSERT_EQ(1ll, setFacingPoint->invokeInvocations().size());
     auto point = std::get<0>(setFacingPoint->invokeInvocations()[0])[0].vecValue;
@@ -415,7 +464,7 @@ TEST(VirtualMachine, should_run_script_program__action_with_store_state) {
     auto result = machine.run();
 
     // then
-    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, result);
     EXPECT_EQ(0, machine.getStackSize());
     EXPECT_EQ(1ll, routine->invokeInvocations().size());
     auto &routineInvocation = routine->invokeInvocations()[0];
@@ -565,7 +614,7 @@ TEST(VirtualMachine, should_run_script_program__vector_math) {
     auto result = machine.run();
 
     // then
-    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, result);
     EXPECT_EQ(1, machine.getStackSize());
     EXPECT_NEAR(15015.0f, machine.getStackVariable(0).floatValue, 1e-5);
 }

@@ -71,7 +71,7 @@ void AreaMapState::load(GameID gameId, const std::string &area, const Gff &are) 
         return;
     }
     if (gridWidth < 0) {
-        warn(str(boost::format("Area %s carries no map: its map grid width is negative") % area));
+        warn(str(boost::format("Area %s carries no map: its map grid width is negative") % area), LogChannel::Game);
         return;
     }
 
@@ -103,7 +103,8 @@ void AreaMapState::load(GameID gameId, const std::string &area, const Gff &are) 
         *this = AreaMapState();
         warn(str(boost::format(
                      "Area %s carries no map: its map reference points share a row or column") %
-                 area));
+                 area),
+             LogChannel::Game);
         return;
     }
 

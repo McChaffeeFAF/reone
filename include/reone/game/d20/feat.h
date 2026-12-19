@@ -67,8 +67,6 @@ struct Feat {
     std::optional<SkillType> requiredSkill;
     /** The next rank of the feat's chain; Invalid for none. */
     FeatType successor {FeatType::Invalid};
-    /** The feat's position in its chain, from 1. */
-    int pips {1};
     std::optional<int> spellId; /**< the spell whose effects count as this feat's effects */
     int useType {-1};           /**< ours: feat.2da usetype: 0 melee attack feat, 1 ranged, -1 neither */
     /**

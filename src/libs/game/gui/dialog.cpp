@@ -409,24 +409,25 @@ void DialogGUI::loadStuntParticipants() {
     _participantByTag.clear();
 
     for (auto &stunt : _dialog->stunts) {
-        auto creature = std::dynamic_pointer_cast<Creature>(resolveParticipantObject(stunt.participant, ParticipantSite::Stunt));
-        if (!creature) {
-            warn("Dialog: participant creature not found by tag: " + stunt.participant);
+        auto object = resolveParticipantObject(stunt.participant, ParticipantSite::Stunt);
+        auto creature = std::dynamic_pointer_cast<Creature>(object);
+        if (!creature && !std::dynamic_pointer_cast<Placeable>(object)) {
+            warn("Dialog: participant creature or placeable not found by tag: " + stunt.participant, LogChannel::GameConversation);
             continue;
         }
         Participant participant;
-        participant.creature = creature;
+        participant.object = object;
 
         std::shared_ptr<Model> model(_services.resource.models.get(stunt.stuntModel));
         if (!model) {
-            warn("Dialog: stunt model not found: " + stunt.stuntModel);
+            warn("Dialog: stunt model not found: " + stunt.stuntModel, LogChannel::Resources);
             continue;
         }
         participant.model = model;
 
         // A participant of an animated cutscene stands where it is; each of
         // its clips authored in world space puts it at the world origin.
-        if (_dialog->isAnimatedCutscene()) {
+        if (creature && _dialog->isAnimatedCutscene()) {
             creature->setIsInConversation(true);
         }
 
@@ -511,7 +512,7 @@ std::shared_ptr<Object> DialogGUI::resolveEntryListener() const {
     if (listener.empty()) {
         return nullptr;
     }
-    return resolveParticipantObject(listener, ParticipantSite::Speaker);
+    return resolveParticipantObject(listener, ParticipantSite::Listener);
 }
 
 // The first entry's listener defaults to whoever started the conversation, or
@@ -813,7 +814,7 @@ void DialogGUI::updateParticipantAnimations(const Dialog::EntryReply &node) {
             object->releaseCutsceneAnimation();
         }
         if (auto placeable = std::dynamic_pointer_cast<Placeable>(object)) {
-            applyPlaceableAnimation(*placeable, anim.animation, cut);
+            applyPlaceableAnimation(anim.participant, *placeable, anim.animation, cut);
             continue;
         }
         if (creature) {
@@ -925,8 +926,20 @@ void DialogGUI::poseSpeakerPair(const std::vector<std::shared_ptr<Object>> &list
 
 // A placeable plays a cut clip as its band has it, and a dialog animation as
 // its row has it: a loop, once, or a loop and then once.
-void DialogGUI::applyPlaceableAnimation(Placeable &placeable, int ordinal, const std::optional<CutAnimation> &cut) {
+void DialogGUI::applyPlaceableAnimation(const std::string &participant, Placeable &placeable, int ordinal, const std::optional<CutAnimation> &cut) {
     if (cut) {
+        auto stunt = _participantByTag.find(participant);
+        if (stunt != _participantByTag.end() && !cut->name.empty()) {
+            const auto &model = *stunt->second.model;
+            auto animation = model.getAnimation(cut->name);
+            if (!animation) {
+                warn("Dialog: stunt model has no animation: " + cut->name, LogChannel::GameConversation);
+                return;
+            }
+            const float scale = model.animationScaleFor(*animation);
+            placeable.playStuntAnimation(std::move(animation), scale, cut->id, cut->looping);
+            return;
+        }
         placeable.playDialogAnimation(ordinal, cut->looping);
         return;
     }
@@ -951,7 +964,7 @@ void DialogGUI::applyPlaceableAnimation(Placeable &placeable, int ordinal, const
 std::shared_ptr<Object> DialogGUI::participantObject(const std::string &participant) const {
     auto stunt = _participantByTag.find(participant);
     if (stunt != _participantByTag.end()) {
-        return stunt->second.creature.resolve();
+        return stunt->second.object.resolve();
     }
     return resolveParticipantObject(participant, ParticipantSite::Animation);
 }
@@ -971,14 +984,14 @@ bool DialogGUI::applyCutAnimation(const std::string &participant, const CutAnima
     auto maybeParticipant = _participantByTag.find(participant);
     if (maybeParticipant != _participantByTag.end()) {
         Participant &stunt = maybeParticipant->second;
-        auto stuntCreature = stunt.creature.resolve();
+        auto stuntCreature = std::dynamic_pointer_cast<Creature>(stunt.object.resolve());
         if (!stuntCreature) {
             return false;
         }
         const std::string name = getCutClipName(cut.name, *stuntCreature);
         auto animation = stunt.model->getAnimation(name);
         if (!animation) {
-            warn("Dialog: stunt model has no animation: " + name);
+            warn("Dialog: stunt model has no animation: " + name, LogChannel::GameConversation);
             return false;
         }
         // The clip plays where the participant stands, or at the world origin
@@ -992,7 +1005,7 @@ bool DialogGUI::applyCutAnimation(const std::string &participant, const CutAnima
 
     auto creature = resolveParticipantCreature(participant);
     if (!creature) {
-        warn("Dialog: participant creature not found by tag: " + participant);
+        warn("Dialog: participant creature not found by tag: " + participant, LogChannel::GameConversation);
         return false;
     }
     auto node = creature->sceneNode();
@@ -1033,7 +1046,7 @@ bool DialogGUI::applyCutAnimation(const std::string &participant, const CutAnima
 void DialogGUI::applyDialogAnimation(const std::string &participant, int ordinal) {
     auto creature = resolveParticipantCreature(participant);
     if (!creature) {
-        warn("Dialog: participant creature not found by tag: " + participant);
+        warn("Dialog: participant creature not found by tag: " + participant, LogChannel::GameConversation);
         return;
     }
     const AnimationSource source {ordinal, true};
@@ -1130,10 +1143,16 @@ void DialogGUI::onFinish() {
 
 void DialogGUI::releaseStuntParticipants() {
     // The animated cutscene is over, and holds no one. Elsewhere each living
-    // stunt participant shows its pause at once, whatever the last list left
-    // it playing.
+    // stunt creature shows its pause at once, whatever the last list left it
+    // playing. A stunt placeable shows its own state again.
     for (auto &participant : _participantByTag) {
-        auto creature = participant.second.creature.resolve();
+        auto object = participant.second.object.resolve();
+        if (auto placeable = std::dynamic_pointer_cast<Placeable>(object)) {
+            placeable->releaseCutsceneAnimation();
+            placeable->showStateAnimation();
+            continue;
+        }
+        auto creature = std::dynamic_pointer_cast<Creature>(object);
         if (!creature) continue;
         creature->releaseCutsceneAnimation();
         if (_dialog->isAnimatedCutscene()) {

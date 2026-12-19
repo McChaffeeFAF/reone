@@ -17,6 +17,9 @@
 
 #include "reone/resource/di/module.h"
 
+#include "reone/system/di/module.h"
+#include "reone/system/profilezone.h"
+
 #include "reone/resource/replacementresources.h"
 #include "reone/resource/replacements.h"
 
@@ -28,6 +31,7 @@ namespace reone {
 namespace resource {
 
 void ResourceModule::init() {
+    R_PROFILE_ZONE("ResourceModule::init");
     _replacements = std::make_unique<ResourceReplacements>();
     _resources = std::make_unique<ReplacementResources>(std::make_unique<Resources>(), *_replacements);
     if (!_k2DataPath.empty()) {
@@ -70,7 +74,11 @@ void ResourceModule::init() {
         *_textures,
         _graphics.uniforms(),
         _graphics.statistic());
-    _audioClips = std::make_unique<AudioClips>(*_resources, *_auxResources);
+    _audioClips = std::make_unique<AudioClips>(
+        *_resources,
+        *_auxResources,
+        _system ? &_system->services().jobs : nullptr,
+        _system ? &_system->clock() : nullptr);
     _movies = std::make_unique<Movies>(contentFolders(_gameId, _gamePath, _odysseyRoots, "movies"), _graphics.services(), _audio.mixer());
     _scripts = std::make_unique<Scripts>(*_resources);
     _scripts->setK2Resources(_k2DataResources.get());
@@ -88,7 +96,9 @@ void ResourceModule::init() {
         *_resources,
         *_auxResources,
         twoDaSet,
-        _odysseyRoots);
+        _odysseyRoots,
+        _system ? &_system->services().jobs : nullptr,
+        _system ? &_system->clock() : nullptr);
 
     _strings->init(talkTableRoot(_gameId, _gamePath, _odysseyRoots));
     loadLiveTalkTables(*_strings, _odysseyRoots);

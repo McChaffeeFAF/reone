@@ -23,6 +23,7 @@
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/statistic.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/system/logutil.h"
@@ -87,67 +88,6 @@ void RetroRenderPass::withMaterialAppliedToContext(const Material &material, std
     if (material.polygonMode && *material.polygonMode != prevPolygonMode) {
         _context.popPolygonMode();
     }
-}
-
-int RetroRenderPass::materialFeatureMask(const Material &material) const {
-    int mask = 0;
-    const auto &textures = material.textures;
-    if (auto mainTexture = material.mainTexture()) {
-        const auto &mainTex = mainTexture->get();
-        switch (mainTex.features().blending) {
-        case Texture::Blending::PunchThrough:
-            mask |= UniformsFeatureFlags::hashedalphatest;
-            break;
-        case Texture::Blending::Additive:
-            if (textures.count(TextureUnits::envMap) == 0 &&
-                textures.count(TextureUnits::envMapCube) == 0) {
-                mask |= UniformsFeatureFlags::premulalpha;
-            }
-            break;
-        default:
-            break;
-        }
-        if (mainTex.features().waterAlpha != -1.0f) {
-            mask |= UniformsFeatureFlags::water;
-        }
-    }
-    if (textures.count(TextureUnits::mainTexArray) > 0) {
-        mask |= UniformsFeatureFlags::maintexarray;
-    }
-    if (textures.count(TextureUnits::lightmap) > 0) {
-        mask |= UniformsFeatureFlags::lightmap;
-    }
-    if (textures.count(TextureUnits::envMap) > 0) {
-        mask |= UniformsFeatureFlags::envmap;
-    }
-    if (textures.count(TextureUnits::envMapCube) > 0) {
-        mask |= UniformsFeatureFlags::envmap | UniformsFeatureFlags::envmapcube;
-    }
-    if (textures.count(TextureUnits::normalMap) > 0) {
-        mask |= UniformsFeatureFlags::normalmap;
-    }
-    if (textures.count(TextureUnits::bumpMapArray) > 0) {
-        mask |= UniformsFeatureFlags::bumpmap;
-    }
-    if (material.staticObject) {
-        mask |= UniformsFeatureFlags::staticobj;
-    }
-    if (material.objectLighting) {
-        mask |= UniformsFeatureFlags::objectlights;
-    }
-    if (material.surfaceDetail) {
-        mask |= UniformsFeatureFlags::surfacedetail;
-        if (textures.count(TextureUnits::materialMap) > 0) {
-            mask |= UniformsFeatureFlags::materialmap;
-        }
-    }
-    if (material.affectedByShadows) {
-        mask |= UniformsFeatureFlags::shadows;
-    }
-    if (material.affectedByFog) {
-        mask |= UniformsFeatureFlags::fog;
-    }
-    return mask;
 }
 
 void RetroRenderPass::drawSkinned(Mesh &mesh,
@@ -238,22 +178,22 @@ void RetroRenderPass::drawBillboard(Texture &texture,
 
 void RetroRenderPass::drawParticles(Texture &texture,
                                     FaceCullMode faceCulling,
-                                    bool premultipliedAlpha,
+                                    bool additive,
                                     float cutout,
                                     const glm::ivec2 &gridSize,
                                     const std::vector<ParticleInstance> &particles) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitParticles));
     _context.bindTexture(texture, TextureUnits::mainTex);
-    _uniforms.setLocals([&premultipliedAlpha, &cutout](auto &locals) {
+    _uniforms.setLocals([&additive, &cutout](auto &locals) {
         locals.reset();
-        if (premultipliedAlpha) {
-            locals.featureMask |= UniformsFeatureFlags::premulalpha;
+        if (additive) {
+            locals.featureMask |= UniformsFeatureFlags::additive;
         } else if (cutout >= 0.0f) {
             locals.featureMask |= UniformsFeatureFlags::cutout;
             locals.surfaceParams.x = cutout;
         }
     });
-    _uniforms.setParticles([&gridSize, &premultipliedAlpha, &particles](auto &p) {
+    _uniforms.setParticles([&gridSize, &particles](auto &p) {
         p.gridSize = gridSize;
         for (size_t i = 0; i < particles.size(); ++i) {
             const auto &particle = particles[i];
@@ -269,6 +209,7 @@ void RetroRenderPass::drawParticles(Texture &texture,
         _context.pushFaceCullMode(faceCulling);
     }
     _meshRegistry.get(MeshName::billboard).drawInstanced(particles.size(), _statistic);
+    _statistic.addParticles(static_cast<int>(particles.size()));
     if (faceCulling != prevFaceCulling) {
         _context.popFaceCullMode();
     }
@@ -290,6 +231,8 @@ void RetroRenderPass::drawProjectedBeam(Mesh &mesh,
 
 void RetroRenderPass::drawGrass(float radius,
                                 float quadSize,
+                                const glm::vec3 &selfIllumColor,
+                                bool affectedByFog,
                                 Texture &texture,
                                 std::optional<std::reference_wrapper<Texture>> &lightmap,
                                 const std::vector<GrassInstance> &instances) {
@@ -298,20 +241,25 @@ void RetroRenderPass::drawGrass(float radius,
     if (lightmap) {
         _context.bindTexture(lightmap->get(), TextureUnits::lightmap);
     }
-    _uniforms.setLocals([&lightmap](auto &locals) {
+    _uniforms.setLocals([&lightmap, &affectedByFog](auto &locals) {
         locals.reset();
         locals.featureMask |= UniformsFeatureFlags::hashedalphatest;
         if (lightmap) {
             locals.featureMask |= UniformsFeatureFlags::lightmap;
         }
+        if (affectedByFog) {
+            locals.featureMask |= UniformsFeatureFlags::fog;
+        }
     });
-    _uniforms.setGrass([&radius, &quadSize, &instances](auto &grass) {
+    _uniforms.setGrass([&radius, &quadSize, &selfIllumColor, &instances](auto &grass) {
         grass.radius = radius;
         grass.quadSize = glm::vec2(quadSize);
+        grass.selfIllumColor = glm::vec4(selfIllumColor, 1.0f);
         for (size_t i = 0; i < instances.size(); ++i) {
             const auto &instance = instances[i];
             grass.clusters[i].positionVariant = glm::vec4(instance.position, static_cast<float>(instance.variant));
             grass.clusters[i].lightmapUV = instance.lightmapUV;
+            grass.clusters[i].sway = instance.sway;
         }
     });
     _meshRegistry.get(MeshName::grass).drawInstanced(instances.size(), _statistic);
@@ -330,7 +278,17 @@ void RetroRenderPass::drawAABB(const std::vector<glm::vec4> &corners) {
 
 void RetroRenderPass::applyMaterialToLocals(const Material &material,
                                             LocalUniforms &locals) {
-    locals.featureMask |= materialFeatureMask(material);
+    locals.featureMask |= material.featureMask();
+    // Our features on top of upstream's shared mask (shell and forceglow are set below).
+    if (material.objectLighting) {
+        locals.featureMask |= UniformsFeatureFlags::objectlights;
+    }
+    if (material.surfaceDetail) {
+        locals.featureMask |= UniformsFeatureFlags::surfacedetail;
+        if (material.textures.count(TextureUnits::materialMap) > 0) {
+            locals.featureMask |= UniformsFeatureFlags::materialmap;
+        }
+    }
     locals.uv = material.uv;
     locals.color = material.color;
     locals.ambientColor = glm::vec4 {material.ambientColor, 0.0f};
@@ -373,6 +331,7 @@ void RetroRenderPass::applyMaterialToLocals(const Material &material,
         }
     }
     locals.mainTexFrame = material.mainTexFrame;
+    locals.hologramFrame = material.hologramFrame;
     if (material.textures.count(TextureUnits::bumpMapArray) > 0) {
         const auto &bumpmap = material.textures.at(TextureUnits::bumpMapArray).get();
         locals.bumpMapFrame = material.bumpMapFrame;
@@ -389,7 +348,17 @@ void RetroRenderPass::drawImage(Texture &texture,
                                 int frame) {
     const glm::mat4 transform = glm::translate(glm::vec3(position.x, position.y, 0.0f)) * glm::scale(glm::vec3(scale.x, scale.y, 1.0f));
     const char *program = alphaMode == ImageAlphaMode::Sharpen ? ShaderProgramId::mvpIcon : ShaderProgramId::mvpTexture;
-    drawImageQuad(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic, texture, transform, color, program, uv, frame);
+    drawImageQuad(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic, texture, transform, color, program, uv, frame,
+                  alphaMode == ImageAlphaMode::Premultiplied);
+}
+
+void RetroRenderPass::drawImages(Texture *texture,
+                                 const std::vector<ImageQuad> &quads,
+                                 glm::vec4 color,
+                                 ImageAlphaMode alphaMode,
+                                 int frame) {
+    graphics::drawImages(_context, _uniforms, _shaderRegistry, _meshRegistry, _statistic,
+                         texture, quads, color, alphaMode == ImageAlphaMode::Sharpen, frame);
 }
 
 void RetroRenderPass::drawQuad(const glm::ivec2 &position, const glm::ivec2 &scale, glm::vec4 color) {

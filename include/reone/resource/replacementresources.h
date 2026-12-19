@@ -40,6 +40,14 @@ public:
         _replacements(replacements) {
     }
 
+    /// Over replacements this holds itself, as a detached list does.
+    ReplacementResources(std::unique_ptr<IResources> backend,
+                         std::shared_ptr<const IResourceReplacements> replacements) :
+        _backend(std::move(backend)),
+        _held(std::move(replacements)),
+        _replacements(*_held) {
+    }
+
     void clear() override;
     void clearOwner(ResourceOwner owner) override;
     ResourceMountToken mountToken() const override;
@@ -71,10 +79,18 @@ public:
     std::optional<ResourceSourceRef> locate(const ResourceId &id) const override;
     std::vector<ResourceSourceRef> explain(const ResourceId &id) const override;
     std::uint64_t generation() const override;
+    ResourceViewIdentity viewIdentity(const std::set<ResourceOwner> &excludedOwners) const override;
+    std::vector<ResourceContainerPair> mountsSince(ResourceMountToken token) const override {
+        return _backend->mountsSince(token);
+    }
+    void adopt(ResourceContainerPair mount) override {
+        _backend->adopt(std::move(mount));
+    }
 
 private:
     std::unique_ptr<IResources> _backend;
-    IResourceReplacements &_replacements;
+    std::shared_ptr<const IResourceReplacements> _held;
+    const IResourceReplacements &_replacements;
 };
 
 } // namespace resource

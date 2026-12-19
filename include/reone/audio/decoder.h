@@ -15,33 +15,26 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "reone/system/threadpool.h"
+#pragma once
+
+#include "clip.h"
 
 namespace reone {
 
-void ThreadPool::init() {
-    if (_numThreads == -1) {
-        _numThreads = static_cast<int>(std::thread::hardware_concurrency());
-    }
-    _running = true;
-    for (auto i = 0; i < _numThreads; ++i) {
-        _threads.emplace_back(std::bind(&ThreadPool::workerThreadFunc, this));
-    }
-}
+namespace audio {
 
-void ThreadPool::deinit() {
-    {
-        std::lock_guard<std::mutex> lock(_mutex);
-        _running = false;
-    }
-    _condVar.notify_all();
+/**
+ * Turns one encoded sound into samples, a run at a time. Each run carries its
+ * own format, so a sound may change format part-way.
+ */
+class IAudioDecoder {
+public:
+    virtual ~IAudioDecoder() = default;
 
-    for (auto &thread : _threads) {
-        if (thread.joinable()) {
-            thread.join();
-        }
-    }
-    _threads.clear();
-}
+    /** The next run of samples, or nothing once the sound has ended. */
+    virtual std::optional<AudioClip::Frame> decode() = 0;
+};
+
+} // namespace audio
 
 } // namespace reone

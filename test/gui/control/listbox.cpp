@@ -76,12 +76,14 @@ public:
     void drawParticles(graphics::Texture &, graphics::FaceCullMode, bool, float, const glm::ivec2 &,
                        const std::vector<scene::ParticleInstance> &) override {}
     void drawProjectedBeam(graphics::Mesh &, const glm::mat4 &, const glm::mat4 &, const glm::vec4 &) override {}
-    void drawGrass(float, float, graphics::Texture &, std::optional<std::reference_wrapper<graphics::Texture>> &,
+    void drawGrass(float, float, const glm::vec3 &, bool, graphics::Texture &, std::optional<std::reference_wrapper<graphics::Texture>> &,
                    const std::vector<scene::GrassInstance> &) override {}
     void drawAABB(const std::vector<glm::vec4> &) override {}
     void drawImage(graphics::Texture &, const glm::ivec2 &, const glm::ivec2 &, glm::vec4, glm::mat3x4,
                    scene::ImageAlphaMode, int) override {}
     void drawQuad(const glm::ivec2 &, const glm::ivec2 &, glm::vec4) override {}
+    void drawImages(graphics::Texture *, const std::vector<graphics::ImageQuad> &, glm::vec4, scene::ImageAlphaMode,
+                    int) override {}
 };
 
 } // namespace

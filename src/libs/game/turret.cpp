@@ -467,7 +467,7 @@ bool Turret::loadPlayer(const MinigameSpec &spec) {
     for (const auto &model : spec.player.models) {
         auto node = loadModel(model.resRef);
         if (!node) {
-            debug("turret: player model '" + model.resRef + "' missing");
+            debug(LogChannel::Resources, "turret: player model '%s' missing", model.resRef);
             continue;
         }
         if (model.rotating) {
@@ -544,7 +544,7 @@ void Turret::loadEnemies(const MinigameSpec &spec) {
             }
         }
         if (!enemy.modelNode) {
-            debug("turret: enemy on track '" + enemySpec.trackResRef + "' has no model");
+            debug(LogChannel::Game, "turret: enemy on track '%s' has no model", enemySpec.trackResRef);
             continue;
         }
         if (enemy.trackNode) {
@@ -579,10 +579,11 @@ bool Turret::start(MinigameSession &session, const MinigameSpec &spec, FirstPers
     _shotsFired = 0;
     _hitsLanded = 0;
     _hitsTaken = 0;
-    _keyPitch = 0;
-    _keyYaw = 0;
+    _keys.clear();
     _fireKey = false;
     _fireButton = false;
+    _nearClip = _spec.nearClip > 0.0f ? _spec.nearClip : kDefaultClipPlaneNear;
+    _farClip = _spec.farClip > 0.0f ? _spec.farClip : kDefaultClipPlaneFar;
 
     _trackResRef = _spec.player.trackResRef;
     _playerSphereRadius = _spec.player.sphereRadius;
@@ -610,7 +611,7 @@ bool Turret::start(MinigameSession &session, const MinigameSpec &spec, FirstPers
     }
 
     if (!loadPlayer(_spec)) {
-        debug("turret: no visible player models loaded");
+        debug("turret: no visible player models loaded", LogChannel::Game);
         detachAll();
         _camera = nullptr;
         _session = nullptr;
@@ -638,6 +639,9 @@ bool Turret::start(MinigameSession &session, const MinigameSpec &spec, FirstPers
     updateAnchor();
     updatePlayerTransforms();
     updateCamera();
+    // The aim starts as authored, not where the session's offset is before the
+    // creation scripts.
+    _reportedAim = session.offset();
     prepare(0.0f);
     return true;
 }
@@ -660,6 +664,7 @@ void Turret::stop() {
     _session = nullptr;
     _pitchRate.reset();
     _yawRate.reset();
+    _keys.clear();
     detachAll();
 }
 
@@ -853,6 +858,13 @@ void Turret::prepare(float dt) {
     if (!_active || !_session) {
         return;
     }
+    // An offset the scripts set since the last step (SWMG_SetPlayerOffset,
+    // SWMG_SetPlayerOrigin before the track plays) moves the aim, as the aim is
+    // the player offset on upstream's turret.
+    const glm::vec3 &scripted = _session->offset();
+    if (scripted != _reportedAim) {
+        _aim.set(glm::radians(scripted.x), glm::radians(scripted.z));
+    }
     publishInput();
     auto &input = _game.miniGameInput();
     _pitchRate.setDirection(directionOf(input.pitchRate));
@@ -875,7 +887,8 @@ void Turret::prepare(float dt) {
     if (yawDegrees < 0.0f) {
         yawDegrees += 360.0f;
     }
-    _session->setPlayerAim(glm::vec3(glm::degrees(_aim.pitch()), 0.0f, yawDegrees));
+    _reportedAim = glm::vec3(glm::degrees(_aim.pitch()), 0.0f, yawDegrees);
+    _session->setPlayerAim(_reportedAim);
     if (auto player = _session->player()) {
         _session->setActorPosition(*player, _anchorPosition, transformOrientation(_anchorTransform));
     }
@@ -994,16 +1007,24 @@ void Turret::updateCamera() {
 }
 
 void Turret::setCameraFieldOfView(float fovDegrees) {
+    _fovDegrees = fovDegrees;
     if (!_camera) {
         return;
     }
-    float nearClip = _spec.nearClip > 0.0f ? _spec.nearClip : kDefaultClipPlaneNear;
-    float farClip = _spec.farClip > 0.0f ? _spec.farClip : kDefaultClipPlaneFar;
     _camera->cameraSceneNode()->setPerspectiveProjection(
         glm::radians(fovDegrees),
         cameraAspect(),
-        nearClip,
-        farClip);
+        _nearClip,
+        _farClip);
+}
+
+void Turret::setMinigameCameraClip(float nearClip, float farClip) {
+    // The session has put the nearer first. A clip of 0 or less keeps the default.
+    _nearClip = nearClip > 0.0f ? nearClip : kDefaultClipPlaneNear;
+    _farClip = farClip > 0.0f ? farClip : kDefaultClipPlaneFar;
+    if (_active) {
+        setCameraFieldOfView(_fovDegrees);
+    }
 }
 
 float Turret::cameraAspect() const {
@@ -1040,9 +1061,8 @@ void Turret::onMinigameGunFired(const MinigameActor &actor, size_t bankIndex) {
                 transformOrientation(muzzle),
                 /*fromPlayer=*/true,
                 0);
-    if (!bank.spec->fireSound.empty()) {
-        playSound(bank.spec->fireSound);
-    }
+    // The fire sound is the session's (MinigameSession::updatePlayerGuns), which
+    // a co-op host passes on to its clients with the other script sounds.
     _turretRoot->playAnimation("fire");
     ++_shotsFired;
 }
@@ -1160,7 +1180,7 @@ void Turret::updateEnemies(float dt) {
             }
             spawnBullet(*bank.spec, muzzle, enemy.orientation, /*fromPlayer=*/false, enemy.actorIndex);
             if (!bank.spec->fireSound.empty()) {
-                playSound(bank.spec->fireSound);
+                playSound(bank.spec->fireSound, /*player=*/false);
             }
             if (_session && !_replica && enemy.actorIndex < _session->actors().size()) {
                 _session->gunFired(_session->actors()[enemy.actorIndex], b);
@@ -1205,7 +1225,7 @@ void Turret::updateBullets(float dt) {
 
         if (target) {
             if (!bullet.collisionSound.empty()) {
-                playSound(bullet.collisionSound);
+                playSound(bullet.collisionSound, target->kind == MinigameActorKind::Player);
                 _game.recordMiniGameSound(bullet.collisionSound);
             }
             uint32_t shooter = bullet.shooterActor < _session->actors().size()
@@ -1246,7 +1266,7 @@ void Turret::suppressCanopyGlass() {
     for (const auto *name : kGlassNodes) {
         auto node = _turretRoot->getNodeByName(name);
         if (!node) {
-            debug(str(boost::format("turret: canopy glass node '%s' not present") % name));
+            debug(LogChannel::Scene, "turret: canopy glass node '%s' not present", name);
             continue;
         }
         node->setEnabled(false);
@@ -1288,30 +1308,48 @@ void Turret::removeMinigameAnimation(const MinigameActor &actor, const std::stri
     _animator.remove(*enemy->modelNode, name);
 }
 
-void Turret::playMinigameSound(const std::string &resRef, const glm::vec3 &position) {
-    playSound(resRef);
+void Turret::playMinigameSound(const MinigameActor &actor, const std::string &resRef, float gain) {
+    playSound(resRef, actor.kind == MinigameActorKind::Player, gain);
 }
 
-void Turret::onMinigameActorDied(const MinigameActor &actor) {
-    if (auto enemy = enemyForActor(actor)) {
-        enemy->alive = false;
+float Turret::onMinigameActorDied(const MinigameActor &actor) {
+    auto enemy = enemyForActor(actor);
+    if (!enemy) {
+        return 0.0f;
     }
+    enemy->alive = false;
+    // updateEnemies plays it; the session keeps the fighter's object this long.
+    auto dying = enemy->modelNode ? enemy->modelNode->model().getAnimation("die") : nullptr;
+    return dying ? dying->length() : 0.0f;
 }
 
-void Turret::playSound(const std::string &resRef) {
+void Turret::playSound(const std::string &resRef, bool player, float gain) {
     auto clip = _services.resource.audioClips.get(resRef);
     if (!clip) {
         return;
     }
-    _services.audio.mixer.play(std::move(clip), AudioType::Sound, kSingleShotGlobalSoundGroup);
+    // The player's sounds play in the default group, everyone else's in the
+    // minigame enemies' group (upstream's rule).
+    _services.audio.mixer.play(std::move(clip), AudioType::Sound, minigameSoundGroup(player), gain);
 }
 
 void Turret::publishInput() {
     auto &input = _game.miniGameInput();
-    if (_keyPitch != 0 || _keyYaw != 0) {
-        input.pitchRate = static_cast<float>(_keyPitch);
-        input.yawRate = static_cast<float>(_keyYaw);
+    if (_keys.vertical() != 0 || _keys.horizontal() != 0) {
+        publishAimKeys();
     }
+    // Held fire keeps firing. Said again each step, as the game may take the
+    // presses it has acted on off the seam after the update.
+    if (_fireKey || _fireButton) {
+        input.fire = 1;
+    }
+}
+
+void Turret::publishAimKeys() {
+    auto &input = _game.miniGameInput();
+    // Up pitches up (down, with the minigame axis reversed); left yaws left.
+    input.pitchRate = static_cast<float>(pitchSign() * _keys.vertical());
+    input.yawRate = static_cast<float>(-_keys.horizontal());
 }
 
 bool Turret::handle(const input::Event &event) {
@@ -1342,25 +1380,20 @@ bool Turret::handleKeyDown(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        _keyPitch = pitchSign();
-        break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        _keyPitch = -pitchSign();
-        break;
     case input::KeyCode::Left:
     case input::KeyCode::A:
-        _keyYaw = 1;
-        break;
     case input::KeyCode::Right:
     case input::KeyCode::D:
-        _keyYaw = -1;
-        break;
+        _keys.press(event.code);
+        publishAimKeys();
+        return true;
     case input::KeyCode::Space:
         // Fire input is dropped while paused.
         if (!_game.isPaused()) {
             _fireKey = true;
-            input.fire = true;
+            input.fire = 1;
         }
         return true;
     case input::KeyCode::Escape:
@@ -1373,48 +1406,30 @@ bool Turret::handleKeyDown(const input::KeyEvent &event) {
     default:
         return false;
     }
-    input.pitchRate = static_cast<float>(_keyPitch);
-    input.yawRate = static_cast<float>(_keyYaw);
-    return true;
 }
 
+// A key let go is heard whatever is open over the minigame, so none stays held.
 bool Turret::handleKeyUp(const input::KeyEvent &event) {
     auto &input = _game.miniGameInput();
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        if (_keyPitch == pitchSign()) {
-            _keyPitch = 0;
-        }
-        break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        if (_keyPitch == -pitchSign()) {
-            _keyPitch = 0;
-        }
-        break;
     case input::KeyCode::Left:
     case input::KeyCode::A:
-        if (_keyYaw == 1) {
-            _keyYaw = 0;
-        }
-        break;
     case input::KeyCode::Right:
     case input::KeyCode::D:
-        if (_keyYaw == -1) {
-            _keyYaw = 0;
-        }
-        break;
+        _keys.release(event.code);
+        publishAimKeys();
+        return true;
     case input::KeyCode::Space:
         _fireKey = false;
-        input.fire = _fireButton;
+        input.fire = _fireButton ? 1 : 0;
         return true;
     default:
         return false;
     }
-    input.pitchRate = static_cast<float>(_keyPitch);
-    input.yawRate = static_cast<float>(_keyYaw);
-    return true;
 }
 
 bool Turret::handleMouseMotion(const input::MouseMotionEvent &event) {
@@ -1448,7 +1463,7 @@ bool Turret::handleMouseButton(const input::MouseButtonEvent &event) {
         return true;
     }
     _fireButton = event.pressed;
-    _game.miniGameInput().fire = _fireKey || _fireButton;
+    _game.miniGameInput().fire = _fireKey || _fireButton ? 1 : 0;
     return true;
 }
 

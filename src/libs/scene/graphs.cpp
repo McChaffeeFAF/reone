@@ -38,14 +38,61 @@ void SceneGraphs::reset(std::string name) {
         _graphicsSvc,
         _audioSvc,
         _resourceSvc);
+    if (_ownRenderPipelines.count(name) == 0) {
+        scene->setRenderPipelineSource([this](RendererType type, glm::ivec2 size) {
+            return sharedRenderPipeline(type, size);
+        });
+    }
 
     if (_scenes.count(name)) {
-        // The graphics context caches references to framebuffer objects. Drop
-        // those bindings before destroying a scene's render targets.
-        _graphicsSvc.context.resetReadFramebuffer();
-        _graphicsSvc.context.resetDrawFramebuffer();
+        dropFramebufferBindings();
     }
     _scenes[name] = std::move(scene);
+}
+
+void SceneGraphs::renew(std::string name) {
+    // The old scene lives until its pipeline is handed over.
+    auto old = _scenes.find(name);
+    std::shared_ptr<SceneGraph> previous = old != _scenes.end() ? old->second : nullptr;
+    reset(name);
+    if (previous) {
+        _scenes.at(name)->takeRenderPipeline(*previous);
+    }
+}
+
+void SceneGraphs::remove(const std::string &name) {
+    auto scene = _scenes.find(name);
+    if (scene == _scenes.end()) {
+        return;
+    }
+    dropFramebufferBindings();
+    _scenes.erase(scene);
+}
+
+void SceneGraphs::dropFramebufferBindings() {
+    // The graphics context caches references to framebuffer objects. Drop
+    // those bindings before destroying a scene's render targets.
+    _graphicsSvc.context.resetReadFramebuffer();
+    _graphicsSvc.context.resetDrawFramebuffer();
+}
+
+std::shared_ptr<IRenderPipeline> SceneGraphs::sharedRenderPipeline(RendererType type, glm::ivec2 size) {
+    auto &shared = _sharedRenderPipelines[{type, size.x, size.y}];
+    auto pipeline = shared.lock();
+    if (!pipeline) {
+        pipeline = _renderPipelineFactory.create(type, size);
+        pipeline->init();
+        shared = pipeline;
+    }
+    // A size no scene renders at any more is forgotten.
+    for (auto it = _sharedRenderPipelines.begin(); it != _sharedRenderPipelines.end();) {
+        if (it->second.expired()) {
+            it = _sharedRenderPipelines.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    return pipeline;
 }
 
 ISceneGraph &SceneGraphs::get(const std::string &name) {

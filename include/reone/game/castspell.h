@@ -127,6 +127,8 @@ private:
  * creator's, for the area's spell.
  */
 int queryCasterLevel(const Object &object);
+/** Whether \p user wears a wrist launcher on either arm. */
+bool wearsWristLauncher(const Creature &user);
 /** The spell an item property casts for \p actor: in TSL, a wrist launcher launches grenades. */
 SpellType itemSpellForActor(const Object &actor, SpellType propertySpell);
 /** Whether a grenade's \p spell is thrown by hand: one before the spells a wrist launcher fires. */
@@ -248,7 +250,7 @@ public:
 
     /**
      * Where the cast is: each phase is waited for, then entered for one
-     * update.
+     * update. A wait that is already over takes no update of its own.
      */
     enum State {
         WaitConjure,
@@ -272,6 +274,8 @@ public:
      * the state reached.
      */
     State update(bool canStart, float dt);
+    /** The cast, starting in this update, started \p lead seconds ago. */
+    void startEarlier(float lead) { _time = lead; }
     /** Sets how long the conjure, the cast and the catch last, in seconds. */
     void setDurations(float conjTime, float castTime, float catchTime) {
         _conjTime = conjTime;

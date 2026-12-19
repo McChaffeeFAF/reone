@@ -155,9 +155,14 @@ void SaveLoad::onGUILoaded() {
     _controls.LBL_AREANAME->setVisible(false);
     _controls.LB_GAMES->setSelectionMode(ListBox::SelectionMode::OnClick);
     _controls.LB_GAMES->setPadding(3);
-    _controls.LB_GAMES->protoItem().setUseBorderColorOverride(true);
-    _controls.LB_GAMES->protoItem().setBorderColorOverride(_baseColor);
-    _controls.LB_GAMES->protoItem().setHilightColor(_hilightColor);
+    // KotOR frames the save rows in its blue and lights them yellow; TSL
+    // keeps the layout's colours. In both, a lit row's frame pulses.
+    if (!_game.isTSL()) {
+        _controls.LB_GAMES->protoItem().setUseBorderColorOverride(true);
+        _controls.LB_GAMES->protoItem().setBorderColorOverride(kK1ColorBlue);
+        _controls.LB_GAMES->protoItem().setHilightColor(kK1ColorYellow);
+    }
+    _controls.LB_GAMES->protoItem().setHilightPulsing(true, false);
     if (_controls.CB_CLOUDSAVE) {
         _controls.CB_CLOUDSAVE->showAsCheckBox(_baseColor, _hilightColor);
     }
@@ -207,7 +212,7 @@ void SaveLoad::onGUILoaded() {
     _saveNameGUI = _presentation.guis.get(guiResRef("savename"), [this](IGUI &gui) {
         gui.setResolution(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
         gui.setScaling(GUI::ScalingMode::Center);
-        gui.setImageButtonTextPulses(_game.isTSL());
+        setActiveTextColors(gui);
     });
     if (_saveNameGUI) {
         _saveNameControls.BTN_CANCEL = std::static_pointer_cast<Button>(_saveNameGUI->findControl("BTN_CANCEL"));
@@ -245,8 +250,9 @@ bool SaveLoad::handle(const input::Event &event) {
         }
         return _saveNameGUI->handle(event);
     }
-    // Left and right change the character, as the arrows do.
-    if (event.type == input::EventType::KeyDown && !_pendingRequestId &&
+    // In KotOR, left and right change the character, as the arrows do; TSL
+    // changes it with its Filter button alone.
+    if (!_game.isTSL() && event.type == input::EventType::KeyDown && !_pendingRequestId &&
         (event.key.code == input::KeyCode::Left || event.key.code == input::KeyCode::Right)) {
         showNextCharacter(event.key.code == input::KeyCode::Left ? -1 : 1);
         return true;
@@ -294,7 +300,9 @@ void SaveLoad::addCharacterArrows() {
         return control.TAG == "BTN_UP";
     });
     if (up == layout.CONTROLS.end()) {
-        throw resource::ResourceNotFoundException("GUI control not found: BTN_UP");
+        // Without character arrows, list every character's saves.
+        _characterFilterAvailable = false;
+        return;
     }
     // The arrows are the map's, which step through its notes, turned to
     // point sideways and drawn in this screen's colours.
@@ -322,14 +330,26 @@ void SaveLoad::refresh() {
         _mode == SaveLoadMode::Save ? kStrRefSave : kStrRefLoad));
     _controls.LBL_AREANAME->setVisible(false);
     _character.reset();
+    _charactersNamed = false;
     refreshSavedGames();
 }
 
 // The saves name their characters. The list opens on the party's character
 // when a game is in progress, whether or not a save names it yet, and
-// otherwise on the character of the first save.
+// otherwise on the character of the first save. Without the character
+// arrows it opens on none, listing every save. The characters are named
+// once as the screen opens: a delete or a save keeps them, and the one shown,
+// even when none of its saves is left.
 void SaveLoad::refreshCharacters() {
+    if (_charactersNamed) {
+        return;
+    }
+    _charactersNamed = true;
     _characters.clear();
+    if (!_characterFilterAvailable) {
+        _character.reset();
+        return;
+    }
     for (const auto &save : _saves) {
         const auto &name = save.metadata.pcName;
         if (!name.empty() && std::find(_characters.begin(), _characters.end(), name) == _characters.end()) {
@@ -381,7 +401,7 @@ void SaveLoad::activateSelection() {
         showSaveName(static_cast<uint32_t>(selected), save->metadata.savegameName);
         break;
     case detail::SaveBrowserActivation::LoadExisting:
-        debug("SaveLoad: dispatching selected load slot " + std::to_string(selected));
+        debug(LogChannel::Loading, "SaveLoad: dispatching selected load slot %d", selected);
         loadGame(static_cast<uint32_t>(selected));
         break;
     case detail::SaveBrowserActivation::None:
@@ -519,7 +539,7 @@ void SaveLoad::refreshSelection() {
             screenshot = reader.texture();
             if (screenshot) screenshot->init();
         } catch (const std::exception &e) {
-            warn("Unable to decode save thumbnail: " + std::string(e.what()));
+            warn("Unable to decode save thumbnail: " + std::string(e.what()), LogChannel::Resources);
         }
     }
     if (_controls.LBL_SCREENSHOT) {
@@ -550,7 +570,7 @@ void SaveLoad::refreshSelection() {
             portrait = _services.resource.textures.get(
                 resRef, TextureUsage::GUI);
         } catch (const std::exception &e) {
-            warn("Unable to load save portrait: " + std::string(e.what()));
+            warn("Unable to load save portrait: " + std::string(e.what()), LogChannel::Resources);
         }
         return portrait;
     };
@@ -647,7 +667,7 @@ void SaveLoad::loadGame(uint32_t number) {
         // entity it found need not be the one the player selected.
         _game.loadGame(save->descriptor);
     } catch (const std::exception &e) {
-        warn("Unable to load selected save: " + std::string(e.what()));
+        warn("Unable to load selected save: " + std::string(e.what()), LogChannel::Loading);
         showStatus("The selected game could not be loaded.");
     }
 }

@@ -22,6 +22,7 @@
 #include "SDL3/SDL.h"
 
 #include "reone/system/checkutil.h"
+#include "reone/system/profilezone.h"
 #include "reone/system/threadutil.h"
 
 namespace reone {
@@ -51,6 +52,7 @@ DisplayMode Window::desktopMode() {
 }
 
 void Window::init() {
+    R_PROFILE_ZONE("Window::init");
     checkThat(!_inited, "Must not be initialized");
     checkMainThread();
 
@@ -60,6 +62,9 @@ void Window::init() {
     // A 24-bit window depth buffer (SDL asks for 16), so ReShade-friendly
     // mode can hand the scene depth over at full precision.
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    if (_options.debugOutput) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
+    }
     int flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     // Fullscreen is entered after creation, once the mode is chosen: SDL's
     // default fullscreen mode is the desktop's (borderless), which suits
@@ -191,7 +196,16 @@ bool Window::handleKeyDownEvent(const SDL_KeyboardEvent &event) {
 
 // V-Sync follows the option as the options pages change it.
 void Window::swap() {
-    bool vsync = _options.vsync && !_options.headless;
+    // Ours: a headless window never waits for the display.
+    present(_options.vsync && !_options.headless);
+}
+
+void Window::swapNow() {
+    present(false);
+}
+
+void Window::present(bool vsync) {
+    R_PROFILE_ZONE("Window::present");
     if (_vsync != vsync) {
         _vsync = vsync;
         SDL_GL_SetSwapInterval(_vsync ? 1 : 0);

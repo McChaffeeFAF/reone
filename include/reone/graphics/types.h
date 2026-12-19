@@ -137,7 +137,10 @@ enum class BlendMode {
     Additive,
     Lighten,
     OIT_Transparent,
-    PremultipliedAlpha
+    /** Ours: GUI/RT composition (gui/control.cpp): ONE, 1-SRC_ALPHA for alpha too. */
+    PremultipliedAlpha,
+    /** Colours already multiplied by their alpha: added on over what is behind, which the alpha covers. */
+    Premultiplied
 };
 
 enum class PolygonMode {
@@ -183,25 +186,32 @@ struct TextureUnits {
     static constexpr int hilights = 9;
     static constexpr int oitAccum = 10;
     static constexpr int oitRevealage = 11;
-    static constexpr int noise = 12;
-    static constexpr int brdfLUT = 13;
+    /** The light additive surfaces add over the see-through layer. */
+    static constexpr int oitAdditive = 12;
+    static constexpr int noise = 13;
+    static constexpr int brdfLUT = 14;
 
     // Arrays
 
-    static constexpr int bumpMapArray = 14;
-    static constexpr int shadowMapArray = 15;
-    static constexpr int irradianceMapArray = 16;
-    static constexpr int prefilteredEnvMapArray = 17;
-    static constexpr int mainTexArray = 18;
+    static constexpr int bumpMapArray = 15;
+    static constexpr int shadowMapArray = 16;
+    static constexpr int irradianceMapArray = 17;
+    static constexpr int prefilteredEnvMapArray = 18;
+    static constexpr int mainTexArray = 19;
 
     // Cubemaps
 
-    static constexpr int envMapCube = 19;
-    static constexpr int shadowMapCube = 20;
+    static constexpr int envMapCube = 20;
+    static constexpr int shadowMapCube = 21;
+
+    // Holograms, as one image and as a texture of frames
+
+    static constexpr int hologram = 22;
+    static constexpr int hologramArray = 23;
 
     // 2D (surface detail, Tier 4)
 
-    static constexpr int materialMap = 21;
+    static constexpr int materialMap = 24;
 };
 
 // MDL
@@ -229,7 +239,8 @@ constexpr uint32_t kMdlMeshFuncPtr2TslXbox = 4216592;
 struct MdlClassification {
     static constexpr int other = 0;
     static constexpr int effect = 1;
-    static constexpr int tile = 2;
+    /** Shows nothing of its own: it bends what is seen through it, as heat or a shock wave does. */
+    static constexpr int distortion = 2;
     static constexpr int character = 4;
     static constexpr int door = 8;
     static constexpr int lightsaber = 0x10;

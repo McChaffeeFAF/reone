@@ -19,6 +19,7 @@
 
 #include "reone/graphics/modelnode.h"
 
+#include "reone/scene/graph.h"
 #include "reone/scene/node/emitter.h"
 
 using namespace reone::graphics;

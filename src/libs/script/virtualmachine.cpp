@@ -19,7 +19,7 @@
 
 #include <algorithm>
 
-#include <boost/algorithm/string/predicate.hpp>
+#include <boost/algorithm/string.hpp>
 
 #include "reone/script/executioncontext.h"
 #include "reone/script/instrutil.h"
@@ -30,6 +30,7 @@
 #include "reone/system/logger.h"
 #include "reone/system/frameperf.h"
 #include "reone/system/logutil.h"
+#include "reone/system/profilezone.h"
 
 namespace reone {
 
@@ -51,11 +52,24 @@ static std::string plainValue(const Variable &var) {
     return value;
 }
 
+// Scripts compare strings without the case of A to Z. Other letters must match.
+static bool equalStrings(const std::string &left, const std::string &right) {
+    return boost::iequals(left, right, std::locale::classic());
+}
+
+// The fields of two structures are compared one by one, strings as above.
+static bool equalFields(const Variable &left, const Variable &right) {
+    if (left.type == VariableType::String && right.type == VariableType::String) {
+        return equalStrings(left.strValue, right.strValue);
+    }
+    return left == right;
+}
+
 VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> context) :
     _context(std::move(context)),
     _program(std::move(program)) {
 
-    _logEnabled = Logger::instance.isChannelEnabled(LogChannel::Script3);
+    // Tracing is read per run (_tracing, upstream).
 }
 
 // One dispatch table for the process: building it per machine cost more than
@@ -177,7 +191,7 @@ static void logValues(std::stringstream &logStream, Iterator begin, Iterator end
 }
 
 void VirtualMachine::logOperandsIt(InstRevIterator begin, InstRevIterator end) {
-    if (!_logEnabled) {
+    if (!_tracing) {
         return;
     }
 
@@ -187,7 +201,7 @@ void VirtualMachine::logOperandsIt(InstRevIterator begin, InstRevIterator end) {
 }
 
 void VirtualMachine::logResultsIt(InstRevIterator begin, InstRevIterator end) {
-    if (!_logEnabled) {
+    if (!_tracing) {
         return;
     }
 
@@ -205,7 +219,7 @@ void VirtualMachine::logResults(unsigned n) {
 }
 
 void VirtualMachine::logJump(JumpType type) {
-    if (!_logEnabled) {
+    if (!_tracing) {
         return;
     }
 
@@ -236,7 +250,7 @@ int VirtualMachine::run() {
         insOff = _context->savedState->insOffset;
     }
 
-    if (Logger::instance.isChannelEnabled(LogChannel::Script)) {
+    if (Logger::instance.isEnabled(LogChannel::Script, LogSeverity::Debug)) {
         std::stringstream ss;
         ss << boost::format("Run '%s': Offset=%04x") %
                   _program->name() %
@@ -248,7 +262,7 @@ int VirtualMachine::run() {
                 ss << var.toString();
             }
         }
-        debug(ss.str());
+        debug(ss.str(), LogChannel::Script);
     }
 
     if (!_context->instructionsRun) {
@@ -259,21 +273,23 @@ int VirtualMachine::run() {
 
 int VirtualMachine::resume() {
     if (!_waiting) {
-        return -1;
+        return 0;
     }
     _waiting = false;
-    debug(str(boost::format("Resume '%s': Offset=%04x") % _program->name() % _nextInstruction), LogChannel::Script);
+    debug(LogChannel::Script, "Resume '%s': Offset=%04x", _program->name(), _nextInstruction);
     return execute(_nextInstruction);
 }
 
 int VirtualMachine::execute(uint32_t insOff) {
+    R_PROFILE_ZONE("script");
+    R_PROFILE_ZONE_NAME(_program->name());
     // A run started while the runs it shares its context's yield with wait
     // runs nothing, and waits with them from where it would have started.
     if (_context->yield && *_context->yield) {
-        debug(str(boost::format("Wait '%s': Offset=%04x") % _program->name() % insOff), LogChannel::Script);
+        debug(LogChannel::Script, "Wait '%s': Offset=%04x", _program->name(), insOff);
         _nextInstruction = insOff;
         _waiting = true;
-        return -1;
+        return 0;
     }
     while (insOff < _program->length()) {
         if (++*_context->instructionsRun > kMaxInstructionsPerRun) {
@@ -288,7 +304,7 @@ int VirtualMachine::execute(uint32_t insOff) {
             }
             warn(str(boost::format("Script '%s' last instructions: %s") % _program->name() % describeRecentInstructions()),
                  LogChannel::Script);
-            return -1;
+            return 0; // upstream: a runaway script returns 0
         }
         _recentInstructions[_instructionsExecuted++ % kRecentInstructionCount] = insOff;
         const Instruction &ins = _program->getInstruction(insOff);
@@ -297,9 +313,10 @@ int VirtualMachine::execute(uint32_t insOff) {
 
         if (handler == table.end()) {
             error(str(boost::format("Instruction not implemented: %04x") % static_cast<int>(ins.type)), LogChannel::Script);
-            return -1;
+            return 0;
         }
         _nextInstruction = ins.nextOffset;
+        _tracing = Logger::instance.isEnabled(LogChannel::Script, LogSeverity::Trace);
 
         bool halt = false;
         try {
@@ -310,22 +327,22 @@ int VirtualMachine::execute(uint32_t insOff) {
             halt = true;
         }
 
-        if (Logger::instance.isChannelEnabled(LogChannel::Script3)) {
-            debug(str(boost::format("Instruction: %s %s") % describeInstruction(ins, *_context->routines) % _logStream.str()), LogChannel::Script3);
+        if (_tracing) {
+            trace(LogChannel::Script, "Instruction: %s %s", describeInstruction(ins, _context->routines), _logStream.str());
             _logStream.str("");
             _logStream.clear();
         }
 
         if (halt) {
-            debug(str(boost::format("Halt '%s'") % _program->name()), LogChannel::Script);
-            return -1;
+            debug(LogChannel::Script, "Halt '%s'", _program->name());
+            return 0;
         }
         // A routine asked the run to wait: it goes on from the next
         // instruction when resumed.
         if (_context->yield && *_context->yield) {
-            debug(str(boost::format("Wait '%s': Offset=%04x") % _program->name() % _nextInstruction), LogChannel::Script);
+            debug(LogChannel::Script, "Wait '%s': Offset=%04x", _program->name(), _nextInstruction);
             _waiting = true;
-            return -1;
+            return 0;
         }
 
         insOff = _nextInstruction;
@@ -335,7 +352,7 @@ int VirtualMachine::execute(uint32_t insOff) {
         return _stack.back().intValue;
     }
 
-    return -1;
+    return 0;
 }
 
 void VirtualMachine::executeCPDOWNSP(const Instruction &ins) {
@@ -444,6 +461,10 @@ void VirtualMachine::executeCONSTO(const Instruction &ins) {
 }
 
 void VirtualMachine::executeACTION(const Instruction &ins) {
+    // A context outside the game, as in ncsrun, has none.
+    if (!_context->routines) {
+        throw std::runtime_error(str(boost::format("No routines to run action %d") % ins.routine));
+    }
     auto &routine = _context->routines->get(ins.routine);
     if (ins.argCount > routine.getArgumentCount()) {
         throw std::invalid_argument("Too many routine arguments");
@@ -481,13 +502,13 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
     }
 
     Variable retValue = routine.invoke(args, *_context);
-    if (Logger::instance.isChannelEnabled(LogChannel::Script2)) {
+    if (Logger::instance.isEnabled(LogChannel::ScriptActions, LogSeverity::Debug)) {
         std::vector<std::string> argStrings;
         for (auto &arg : args) {
             argStrings.push_back(arg.toString());
         }
         std::string argsString(boost::join(argStrings, ", "));
-        debug(str(boost::format("Action: %04x %s(%s) -> %s") % ins.offset % routine.name() % argsString % retValue.toString()), LogChannel::Script2);
+        debug(LogChannel::ScriptActions, "Action: %04x %s(%s) -> %s", ins.offset, routine.name(), argsString, retValue.toString());
     }
     recordRoutineCall(ins, std::move(args), retValue);
     switch (routine.returnType()) {
@@ -628,11 +649,10 @@ void VirtualMachine::executeEQUALFF(const Instruction &ins) {
 // GetTag comparisons use the data's spelling ("HK47": the Sand People disguise check) and 63 use another case for
 // the same tags, in plot scripts that must hold (Taris' Sith base k_ptar_openbase "t3m4", the Leviathan, Manaan's
 // airlock, Malak's fight).
+// Upstream now compares every script string without the case of A to Z,
+// which covers the tags above; the caseless flag no longer narrows it.
 static bool equalStrings(const Variable &left, const Variable &right) {
-    if (left.caseless || right.caseless) {
-        return boost::iequals(left.strValue, right.strValue);
-    }
-    return left.strValue == right.strValue;
+    return equalStrings(left.strValue, right.strValue);
 }
 
 void VirtualMachine::executeEQUALSS(const Instruction &ins) {
@@ -666,7 +686,7 @@ void VirtualMachine::executeEQUALTT(const Instruction &ins) {
         vars2.push_back(std::move(_stack.back()));
         _stack.pop_back();
     }
-    bool equal = std::equal(vars1.begin(), vars1.end(), vars2.begin());
+    bool equal = std::equal(vars1.begin(), vars1.end(), vars2.begin(), equalFields);
     _stack.push_back(Variable::ofInt(static_cast<int>(equal)));
     logResults(1);
 }
@@ -750,7 +770,7 @@ void VirtualMachine::executeNEQUALTT(const Instruction &ins) {
         vars2.push_back(std::move(_stack.back()));
         _stack.pop_back();
     }
-    bool notEqual = !std::equal(vars1.begin(), vars1.end(), vars2.begin());
+    bool notEqual = !std::equal(vars1.begin(), vars1.end(), vars2.begin(), equalFields);
     _stack.push_back(Variable::ofInt(static_cast<int>(notEqual)));
     logResults(1);
 }
@@ -1417,7 +1437,7 @@ const Variable &VirtualMachine::getStackVariable(int index) const {
 void VirtualMachine::dump() const {
     std::cerr << "PROGRAM " << _program->name() << "\n";
     for (const Instruction &inst : _program->instructions()) {
-        std::cerr << describeInstruction(inst, *_context->routines) << "\n";
+        std::cerr << describeInstruction(inst, _context->routines) << "\n";
     }
 }
 

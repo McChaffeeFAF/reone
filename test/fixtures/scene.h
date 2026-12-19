@@ -36,9 +36,12 @@ public:
     MOCK_METHOD(void, update, (float dt), (override));
     MOCK_METHOD(void, updateModelRoots, (float dt), (override));
     MOCK_METHOD(void, updatePresentation, (float dt), (override));
+    MOCK_METHOD(void, update, (float dt, std::optional<float> rootsDt), (override));
     MOCK_METHOD(graphics::Texture &, render, (const glm::ivec2 &dim), (override));
 
     MOCK_METHOD(void, clear, (), (override));
+    MOCK_METHOD(void, releaseUnheldNodes, (), (override));
+
     MOCK_METHOD(void, setSpeedBlur, (bool), (override));
     MOCK_METHOD(void, setSpeedBlurRatio, (float), (override));
     MOCK_METHOD(bool, isSpeedBlurEnabled, (), (const, override));
@@ -80,6 +83,8 @@ public:
 
     MOCK_METHOD(void, setAmbientLightColor, (glm::vec3), (override));
     MOCK_METHOD(void, setFog, (FogProperties fog), (override));
+    MOCK_METHOD(void, setWind, (WindProperties), (override));
+    MOCK_METHOD(glm::vec3, windAt, (const glm::vec3 &), (const override));
 
     MOCK_METHOD(void, setWalkableSurfaces, (std::set<uint32_t>), (override));
     MOCK_METHOD(void, setWalkcheckSurfaces, (std::set<uint32_t>), (override));
@@ -89,7 +94,6 @@ public:
     MOCK_METHOD(void, setCameraSurfaces, (std::set<uint32_t>), (override));
 
     MOCK_METHOD(void, setActiveCamera, (CameraSceneNode *), (override));
-    MOCK_METHOD(void, setUpdateRoots, (bool), (override));
 
     MOCK_METHOD(void, setRenderAABB, (bool), (override));
     MOCK_METHOD(void, setRenderWalkmeshes, (bool), (override));
@@ -132,6 +136,8 @@ public:
 
     MOCK_METHOD(void, reserve, (std::string name), (override));
     MOCK_METHOD(void, reset, (std::string name), (override));
+    MOCK_METHOD(void, renew, (std::string name), (override));
+    MOCK_METHOD(void, remove, (const std::string &name), (override));
     MOCK_METHOD(ISceneGraph &, get, (const std::string &name), (override));
     MOCK_METHOD(std::set<std::string>, sceneNames, (), (const override));
 };

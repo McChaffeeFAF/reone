@@ -17,8 +17,10 @@
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <optional>
+#include <vector>
 
 #include "reone/graphics/animation.h"
 #include "reone/graphics/lipanimation.h"
@@ -66,22 +68,37 @@ public:
         Glow
     };
 
-    struct AnimationStateFlags {
-        static constexpr int transform = 1;
-        static constexpr int alpha = 2;
-        static constexpr int selfIllumColor = 4;
-        static constexpr int color = 8;
-        static constexpr int controllers = 16; /**< emitter / light controller values */
+    /**
+     * Which line a hit test follows: a scene line, a camera's or a
+     * conversation shot's, or the pointer's. The pointer meets a triangle
+     * only from its front, and meets a model classified as an effect.
+     */
+    enum class HitTest {
+        Scene,
+        Pointer
     };
 
+    struct AnimationStateFlags {
+        static constexpr int transform = 1;
+    };
+
+    /** The most values other than the transform an animation keys on one kind of part. */
+    static constexpr size_t kMaxAnimatedFloats = 35; // upstream 26, plus our 9 emitter keys
+    static constexpr size_t kMaxAnimatedVectors = 3;
+
+    /**
+     * What an animation keys on a part of a model: its transform, and the
+     * values its kind of part takes besides (animatedKeys in model.cpp),
+     * each held at its place in the kind's list with a bit in a mask.
+     */
     struct AnimationState {
         int flags {0};
         glm::mat4 transform {1.0f};
-        float alpha {0.0f};
-        glm::vec3 selfIllumColor {0.0f};
-        glm::vec3 color {0.0f};
-        std::vector<std::pair<uint16_t, float>> floats;      /**< emitter/light float controllers keyed now */
-        std::vector<std::pair<uint16_t, glm::vec3>> vectors; /**< emitter colour controllers keyed now */
+        /** A bit per place in the kind's float list; 64 wide for our emitter keys (ours: 35 of them). */
+        uint64_t floatsKeyed {0};
+        uint32_t vectorsKeyed {0};
+        std::array<float, kMaxAnimatedFloats> floats {};
+        std::array<glm::vec3, kMaxAnimatedVectors> vectors {};
     };
 
     struct AnimationChannel {
@@ -93,16 +110,24 @@ public:
         bool freeze {false};     /**< channel time is not to be updated */
         bool transition {false}; /**< blending in over the channel beneath */
         bool finished {false};   /**< finished channels will be erased from the queue */
-        float weight {1.0f};     /**< how far a layer, or a channel blending in, pulls the nodes toward its own state */
+        float weight {1.0f};     /**< how far a layer pulls the nodes toward its own state, or how far through its transition a channel blending in is */
+        float pull {0.0f};       /**< share of the rest of their way a channel blending in, or a layer over nodes nothing beneath animates, pulls its nodes this frame */
+        std::vector<std::optional<glm::mat4>> shownByNodeNumber; /**< a layer's result last frame at each node it moved, by node number, before newer layers */
+        std::vector<AnimationState> shownValuesByNodeNumber;     /**< a layer's values last frame at each node it keyed them on, by node number, before newer layers */
 
         AnimationChannel(graphics::Animation &anim, std::shared_ptr<graphics::LipAnimation> lipAnim, AnimationProperties properties) :
             anim(&anim),
             lipAnim(std::move(lipAnim)),
             properties(std::move(properties)) {
-            // A channel starts at its start time; without one, a channel played
-            // backwards starts at its end.
+            // A channel starts at its start time, a looping one's taken round
+            // its length; without one, a channel played backwards starts at
+            // its end.
             if (this->properties.startTime > 0.0f) {
                 time = this->properties.startTime;
+                const float length = this->lipAnim ? this->lipAnim->length() : anim.length();
+                if ((this->properties.flags & AnimationFlags::loop) && length > 0.0f) {
+                    time = std::fmod(time, length);
+                }
             } else if (this->properties.speed < 0.0f) {
                 time = this->lipAnim ? this->lipAnim->length() : anim.length();
             }
@@ -160,6 +185,12 @@ public:
      * checked.
      */
     bool cameraPassesThrough() const { return _cameraPassesThrough; }
+    /**
+     * Whether the pointer passes through the model when it cannot be
+     * picked, rather than stopping there: a placeable's whose appearance
+     * ignores static hit checks.
+     */
+    bool pointerPassesThrough() const { return _pointerPassesThrough; }
 
     ModelNodeSceneNode *getNodeByNumber(uint16_t number);
     ModelNodeSceneNode *getNodeByName(const std::string &name);
@@ -172,22 +203,29 @@ public:
      * not drawn or are drawn see-through. Alpha-tested (punch-through)
      * meshes count as opaque here: the triangle test has no per-pixel alpha,
      * so skipping such a mesh would let a segment through its solid parts
-     * as well as its holes.
+     * as well as its holes. With \p frontFacesOnly, a triangle is met only
+     * from the side its face normal points to.
      */
-    std::optional<float> intersectSegment(const glm::vec3 &from, const glm::vec3 &to, bool opaqueOnly = false) const;
+    std::optional<float> intersectSegment(const glm::vec3 &from, const glm::vec3 &to, bool opaqueOnly = false, bool frontFacesOnly = false) const;
     /**
      * Where the segment first meets one of the shown models attached to this
-     * one that take scene hits, and theirs in turn, as intersectSegment gives
-     * it; the model attached at \p skipped, when given, left out.
+     * one that take hits of \p test, and theirs in turn, as intersectSegment
+     * gives it; the model attached at \p skipped, when given, left out.
      */
-    std::optional<float> intersectAttachments(const glm::vec3 &from, const glm::vec3 &to, const std::string &skipped = "") const;
+    std::optional<float> intersectAttachments(const glm::vec3 &from, const glm::vec3 &to, const std::string &skipped = "", HitTest test = HitTest::Scene) const;
     /**
-     * Whether a scene hit test, a camera's or a conversation shot's, can meet
-     * the model: not one classified as an effect or a tile or excluded from
-     * scene hits, nor one that stands in every room, nor one faded to a
-     * quarter or less.
+     * The nearer of where the segment meets the model's own meshes
+     * (intersectSegment) and where it meets its attached models
+     * (intersectAttachments), for \p test.
      */
-    bool takesSceneHits() const;
+    std::optional<float> intersectWithAttachments(const glm::vec3 &from, const glm::vec3 &to, HitTest test = HitTest::Scene) const;
+    /**
+     * Whether a hit test of \p test can meet the model: not one classified as
+     * a tile or excluded from scene hits, nor, but for the pointer's, one
+     * classified as an effect; nor one that stands in every room, nor one
+     * faded to a quarter or less.
+     */
+    bool takesSceneHits(HitTest test = HitTest::Scene) const;
 
     const graphics::Model &model() const { return *_model; }
     ModelUsage usage() const { return _usage; }
@@ -203,6 +241,7 @@ public:
     void setEnvironmentMap(std::shared_ptr<graphics::Texture> texture);
     void setPickable(bool pickable) { _pickable = pickable; }
     void setCameraPassesThrough(bool passes) { _cameraPassesThrough = passes; }
+    void setPointerPassesThrough(bool passes) { _pointerPassesThrough = passes; }
     void setAnimationEventListener(IAnimationEventListener &listener) { _animEventListener = &listener; }
     /** Stops sending animation events to the listener. */
     void clearAnimationEventListener() { _animEventListener = nullptr; }
@@ -230,6 +269,12 @@ public:
     void playAnimation(const std::string &name, std::shared_ptr<graphics::LipAnimation> lipAnim = nullptr, AnimationProperties properties = AnimationProperties());
     void playAnimation(graphics::Animation &anim, std::shared_ptr<graphics::LipAnimation> lipAnim = nullptr, AnimationProperties properties = AnimationProperties());
     bool restartAnimation(const std::string &name);
+    /**
+     * Let the channels under the layers that loop the named animation, here
+     * and on the attachments, play to the end of the current loop and stop
+     * there, holding the last pose.
+     */
+    void endAnimationLoop(const std::string &name);
 
     void pauseAnimation();
     void resumeAnimation();
@@ -276,6 +321,14 @@ public:
     /** The front channel under any layers, if there is one. */
     std::optional<std::reference_wrapper<const AnimationChannel>> baseAnimationChannel() const;
 
+    /**
+     * Show the base clip blending in at full weight at once, and start one
+     * played before the next update at full weight, here and on the attached
+     * models. For a model moved to new staging, whose last pose was shown
+     * somewhere else.
+     */
+    void skipTransitions();
+
     bool isAnimationPlaying(const std::string &name) const;
 
     size_t animationChannelCount() const { return _animChannels.size(); }
@@ -297,6 +350,12 @@ public:
     void detach(SceneNode &node);
 
     SceneNode *getAttachment(const std::string &parentName);
+
+    /**
+     * Calls \p visit with each node this model points to without holding it:
+     * the nodes built from its model and the nodes attached to it.
+     */
+    void forEachLinkedNode(const std::function<void(const SceneNode *)> &visit) const;
 
     /**
      * Move the model attached at a reference node onto another node, as an
@@ -345,6 +404,17 @@ public:
     void endLookAt();
 
     // END Head look-at
+
+    // Hologram
+
+    /**
+     * Draws the model and its attached models as a hologram, in the colours
+     * and lines of \p texture; without one they are drawn as usual.
+     */
+    void setHologramTexture(std::shared_ptr<graphics::Texture> texture);
+    const std::shared_ptr<graphics::Texture> &hologramTexture() const { return _hologramTexture; }
+
+    // END Hologram
 
     // Hilite and Force Sight
 
@@ -442,13 +512,32 @@ private:
     std::deque<AnimationChannel> _animChannels;
     AnimationBlendMode _animBlendMode {AnimationBlendMode::Single};
     bool _culledLastTick {false}; /**< bone states were not applied last update */
+    bool _skipTransitions {false};
+
+    /**
+     * Each node's pose beneath the layers last frame: what the base channels
+     * gave it or, where nothing animated it, where it stood. Blends pull from
+     * it, so the layers over a node do not feed back into them. By node
+     * number.
+     */
+    std::vector<std::optional<glm::mat4>> _basePoseByNodeNumber;
+
+    /**
+     * Each part's values beneath the layers last frame, as its pose is kept
+     * in _basePoseByNodeNumber: what the base channels gave a value or, where
+     * none keyed it, what the part showed. By node number; the transform is
+     * not used.
+     */
+    std::vector<AnimationState> _baseValuesByNodeNumber;
 
     // END Animation
 
+    std::shared_ptr<graphics::Texture> _hologramTexture; // upstream; ours keeps the look members above
     // Flags
 
     bool _pickable {false};
     bool _cameraPassesThrough {false};
+    bool _pointerPassesThrough {false};
 
     // END Flags
 
@@ -478,6 +567,13 @@ private:
     void rearmSingleEmitters(const std::string &animationRoot);
     void computeAnimationStates(AnimationChannel &channel, float time, const graphics::ModelNode &modelNode, const graphics::ModelNode &animNode);
     void applyAnimationStates(const graphics::ModelNode &modelNode, size_t layers);
+    /** A node's pose beneath the layers last frame (see _basePoseByNodeNumber). */
+    glm::mat4 basePose(uint16_t number, const SceneNode &node) const;
+    /**
+     * Gives \p into every value but the transform that \p from keys; with
+     * \p onlyMissing, only those \p into does not key yet.
+     */
+    static void takeAnimationStates(AnimationState &into, const AnimationState &from, bool onlyMissing);
 
     /** Turns the look-at bone, if any, by one frame. */
     void applyLookAt(float dt);

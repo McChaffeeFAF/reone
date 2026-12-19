@@ -112,6 +112,7 @@ struct WorldJournalEntry {
 
 class Door;
 class Placeable;
+class Trigger;
 class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
 
@@ -195,16 +196,12 @@ public:
     bool handle(const input::Event &event);
     void update(float dt);
     /**
-     * Picks what is under the pointer where the last mouse move this frame
-     * left it, then highlights it and sets the cursor. Runs once a frame,
-     * paused or not, however many moves arrived: picking tests room
-     * geometry, and a high-polling mouse sends many moves a frame. It also
-     * picks again where the pointer is once a conversation starts or ends,
-     * and on the first frame play is back on the screen.
+     * Picks what is under the pointer where it stands, then highlights it
+     * and sets the cursor. Runs once a frame, paused or not, however many
+     * mouse moves arrived, so a model that moves under a still pointer is
+     * picked as it is drawn.
      */
     void updateHover();
-    /** Play is off the screen, or under a message box, this frame: the next pick is made afresh. */
-    void markHoverStale();
     /** The module's and its area's actions run with the clock stopped. */
     void runObjectActions();
     /**
@@ -236,8 +233,9 @@ public:
 
     /**
      * Act on an object as a click on the selected object does: attack, loot,
-     * talk, open or use it with the party leader. A click plays the accepted
-     * sound; the default action key does not.
+     * talk, open or use it with the party leader. A click on an object with a
+     * default action plays the accepted sound, whether or not the order is
+     * then taken; the default action key does not.
      */
     void onObjectClick(const std::shared_ptr<Object> &object, bool sound = true);
 
@@ -411,8 +409,17 @@ private:
     void runPlayerRestScript(uint32_t creature);
 
     void onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound = true);
-    void onDoorClick(const std::shared_ptr<Door> &door);
-    void onPlaceableClick(const std::shared_ptr<Placeable> &placeable);
+    void onDoorClick(const std::shared_ptr<Door> &door, bool sound = true);
+    // onObjectClick is public (ours: the console click command uses it).
+    void onPlaceableClick(const std::shared_ptr<Placeable> &placeable, bool sound = true);
+    void onMineClick(const std::shared_ptr<Trigger> &mine, bool sound = true);
+    void playActionAccepted();
+    /**
+     * The order a click on a shown mine gives \p leader: disabling it while
+     * it is hostile to the leader, otherwise recovering it; none without the
+     * Demolitions skill.
+     */
+    std::optional<ContextAction> mineClickAction(const Trigger &mine, const Creature &leader) const;
 
     void getEntryPoint(const std::string &waypoint, glm::vec3 &position, float &facing) const;
 
@@ -479,15 +486,10 @@ private:
 
     // END Loading
 
-    /** Where the last mouse move left the pointer, until updateHover picks there. */
-    std::optional<glm::ivec2> _hoverPoint;
-    /** Whether a conversation was under way at the last pick. */
-    bool _hoverDialogUnderWay {false};
-    /** Play was off the screen since the last pick. */
-    bool _hoverStale {true};
-
     // User input
 
+    /** The selectable object the area shows at the screen point, if any. */
+    std::shared_ptr<Object> pickedObject(glm::ivec2 point) const;
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);
     bool handleKeyDown(const input::KeyEvent &event);

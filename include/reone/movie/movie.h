@@ -49,6 +49,7 @@ public:
     virtual void render() = 0;
 
     virtual void finish() = 0;
+    virtual void mute() = 0;
 
     virtual bool isFinished() const = 0;
 };
@@ -76,6 +77,9 @@ public:
      * on being heard after its last frame.
      */
     void finish() override;
+
+    /** Plays the movie without its sound. */
+    void mute() override;
 
     bool isFinished() const override { return _finished; }
 

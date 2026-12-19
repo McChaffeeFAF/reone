@@ -65,8 +65,8 @@ private:
         int voicevol {85};
         int soundvol {85};
         int movievol {85};
-        int logsev {static_cast<int>(LogSeverity::Info)};
-        int logch {static_cast<int>(LogChannel::Global)};
+        std::string logsev {"info"};
+        LogSeverity logbacktraces {LogSeverity::Error};
     } _config;
 
     wxTextCtrl *_textCtrlGameDir;
@@ -94,7 +94,11 @@ private:
     wxSlider *_sliderVolumeSound;
     wxSlider *_sliderVolumeMovie;
     wxChoice *_choiceLogSeverity;
-    wxCheckListBox *_checkListBoxLogChannels;
+    std::vector<std::pair<LogChannel, wxChoice *>> _choiceLogChannels;
+    wxChoice *_choiceLogBacktraces;
+    // Touchpads turn the wheel a fraction of a notch at a time, so the
+    // rotation over the channel dropdowns adds up until it makes a notch.
+    int _logChannelsWheelRotation {0};
 
     void OnLaunch(wxCommandEvent &event);
     void OnSaveConfig(wxCommandEvent &event);

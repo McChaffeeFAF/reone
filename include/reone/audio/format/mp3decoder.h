@@ -21,39 +21,39 @@
 
 #include "reone/system/types.h"
 
-namespace reone {
+#include "../decoder.h"
 
-class IInputStream;
+namespace reone {
 
 namespace audio {
 
-class AudioClip;
-
-class Mp3Reader : boost::noncopyable {
+/** Decodes an MP3 a frame at a time: each run is one MP3 frame's samples. */
+class Mp3Decoder : public IAudioDecoder, boost::noncopyable {
 public:
-    virtual void load(IInputStream &stream);
+    explicit Mp3Decoder(ByteBuffer data);
+    ~Mp3Decoder() override;
 
-    std::shared_ptr<AudioClip> stream() const { return _stream; }
+    std::optional<AudioClip::Frame> decode() override;
 
 private:
-    ByteBuffer _input;
-    std::shared_ptr<AudioClip> _stream;
-    bool _done {false};
-
-    static mad_flow inputFunc(void *playbuf, mad_stream *stream);
-    static mad_flow headerFunc(void *playbuf, mad_header const *header);
-    static mad_flow outputFunc(void *playbuf, mad_header const *header, mad_pcm *pcm);
+    ByteBuffer _data;
+    mad_stream _stream;
+    mad_frame _frame;
+    mad_synth _synth;
+    bool _badLastFrame {false};
 };
 
-class IMp3ReaderFactory {
+class IMp3DecoderFactory {
 public:
-    virtual std::shared_ptr<Mp3Reader> create() = 0;
+    virtual ~IMp3DecoderFactory() = default;
+
+    virtual std::unique_ptr<IAudioDecoder> create(ByteBuffer data) = 0;
 };
 
-class Mp3ReaderFactory : public IMp3ReaderFactory {
+class Mp3DecoderFactory : public IMp3DecoderFactory {
 public:
-    std::shared_ptr<Mp3Reader> create() override {
-        return std::make_shared<Mp3Reader>();
+    std::unique_ptr<IAudioDecoder> create(ByteBuffer data) override {
+        return std::make_unique<Mp3Decoder>(std::move(data));
     }
 };
 

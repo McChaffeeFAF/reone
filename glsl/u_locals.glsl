@@ -10,7 +10,7 @@ const int FEATURE_WATER = 1 << 8;
 const int FEATURE_FOG = 1 << 9;
 const int FEATURE_FIXEDSIZE = 1 << 10;
 const int FEATURE_HASHEDALPHATEST = 1 << 11;
-const int FEATURE_PREMULALPHA = 1 << 12;
+const int FEATURE_ADDITIVE = 1 << 12;
 const int FEATURE_ENVMAPCUBE = 1 << 13;
 const int FEATURE_STATIC = 1 << 14;
 const int FEATURE_OBJECTLIGHTS = 1 << 15;
@@ -21,6 +21,9 @@ const int FEATURE_CUTOUT = 1 << 19;
 const int FEATURE_FORCEGLOW = 1 << 20;
 const int FEATURE_MAINTEXARRAY = 1 << 21;
 const int FEATURE_PUNCHTHROUGH = 1 << 22;
+const int FEATURE_UNSCALEDLIGHTS = 1 << 23;
+const int FEATURE_HOLOGRAM = 1 << 24;
+const int FEATURE_HOLOGRAMARRAY = 1 << 25;
 
 const int MAX_OBJECT_LIGHTS = 3;
 
@@ -31,6 +34,7 @@ struct ObjectLight {
     float radius;
     bool ambientOnly;
     int dynamicType;
+    float fade; /**< mirrors Light in u_globals.glsl / GlobalUniformsLight */
 };
 
 layout(std140) uniform Locals {
@@ -52,6 +56,7 @@ layout(std140) uniform Locals {
     ObjectLight uObjectLights[MAX_OBJECT_LIGHTS];
     int uNumObjectLights;
     int uMainTexFrame;
+    int uHologramFrame;
     vec4 uForceSightColor;
     vec4 uSurfaceParams;
     vec4 uIllumination;

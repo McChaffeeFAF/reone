@@ -19,6 +19,7 @@
 
 #include "reone/system/logutil.h"
 
+#include "exception/readfailed.h"
 #include "resources.h"
 
 namespace reone {
@@ -35,22 +36,53 @@ namespace resource {
  */
 class ResourceReads {
 public:
+    /// What a lookup that reads gave.
+    struct ResourceLookup {
+        /// The resource; none when no source holds it, or it is unreadable.
+        std::optional<Resource> resource;
+        /// The source that answers for the resource holds it and could not
+        /// give its bytes: its file is cut short, gone or cannot be read.
+        bool unreadable {false};
+    };
+
     /// Look id up and record which source answered.
-    std::optional<Resource> find(IResources &resources, const ResourceId &id) {
-        auto resource = resources.find(id);
-        _reads.push_back(Read {&resources, id, resource ? std::make_optional(resource->source) : std::nullopt});
-        if (Logger::instance.isEnabled(LogChannel::Resources, LogSeverity::Debug)) {
-            debug("Read " + id.string() + ": " + (resource ? describe(resource->source) : std::string("not found")), LogChannel::Resources);
+    ///
+    /// The result tells a resource no source holds from one whose source
+    /// could not give its bytes. The second is reported here, and its source
+    /// is still recorded as the one that answered, so a value decoded
+    /// without it stays current until a different source would answer.
+    ResourceLookup read(IResources &resources, const ResourceId &id) {
+        ResourceLookup lookup;
+        try {
+            lookup.resource = resources.find(id);
+        } catch (const ResourceReadException &e) {
+            error(e.what(), LogChannel::Resources);
+            _reads.push_back(Read {&resources, id, e.source()});
+            lookup.unreadable = true;
+            return lookup;
         }
-        return resource;
+        auto &resource = lookup.resource;
+        _reads.push_back(Read {&resources, id, resource ? std::make_optional(resource->source) : std::nullopt});
+        if (Logger::instance.isEnabled(LogChannel::ResourcesLookups, LogSeverity::Debug)) {
+            debug("Read " + id.string() + ": " + (resource ? describe(resource->source) : std::string("not found")), LogChannel::ResourcesLookups);
+        }
+        return lookup;
+    }
+
+    /// As read, for a caller with nowhere else to look: a resource whose
+    /// source could not give its bytes gives nothing, as a missing one does.
+    /// A caller that would look somewhere else on a miss asks read, and
+    /// decides what an unreadable resource means for it.
+    std::optional<Resource> find(IResources &resources, const ResourceId &id) {
+        return read(resources, id).resource;
     }
 
     /// Record which source would answer id, without reading the resource.
     std::optional<ResourceSourceRef> locate(IResources &resources, const ResourceId &id) {
         auto source = resources.locate(id);
         _reads.push_back(Read {&resources, id, source});
-        if (Logger::instance.isEnabled(LogChannel::Resources, LogSeverity::Debug)) {
-            debug("Located " + id.string() + ": " + (source ? describe(*source) : std::string("not found")), LogChannel::Resources);
+        if (Logger::instance.isEnabled(LogChannel::ResourcesLookups, LogSeverity::Debug)) {
+            debug("Located " + id.string() + ": " + (source ? describe(*source) : std::string("not found")), LogChannel::ResourcesLookups);
         }
         return source;
     }
@@ -150,6 +182,28 @@ public:
         entry.value = decode(entry.reads);
         watch(entry.reads);
         return _entries.emplace(key, std::move(entry)).first->second;
+    }
+
+    /** The current entry under key, if there is one; nothing is decoded. */
+    const Entry *find(const Key &key) {
+        dropStale();
+        auto it = _entries.find(key);
+        return it != _entries.end() ? &it->second : nullptr;
+    }
+
+    /**
+     * Keeps a value decoded elsewhere under key, with the lookups it was
+     * decoded from, unless an entry is there already. One whose lookups would
+     * no longer be answered the same way is not kept: its sources changed
+     * while it was being decoded.
+     */
+    void insert(const Key &key, Entry entry) {
+        dropStale();
+        if (_entries.count(key) > 0 || !entry.reads.current()) {
+            return;
+        }
+        watch(entry.reads);
+        _entries.emplace(key, std::move(entry));
     }
 
 private:

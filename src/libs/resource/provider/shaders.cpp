@@ -278,9 +278,7 @@ void Shaders::deinit() {
 }
 
 std::shared_ptr<Shader> Shaders::initShader(ShaderType type, std::string resRef) {
-    debug(
-        str(boost::format("Initializing shader: type=%d resRef='%s'") % static_cast<int>(type) % resRef),
-        LogChannel::Graphics);
+    debug(LogChannel::Resources, "Initializing shader: type=%d resRef='%s'", static_cast<int>(type), resRef);
 
     std::list<std::string> sources;
 
@@ -346,6 +344,7 @@ std::shared_ptr<ShaderProgram> Shaders::initShaderProgram(std::vector<std::share
     program->setUniform("sHilights", TextureUnits::hilights);
     program->setUniform("sOITAccum", TextureUnits::oitAccum);
     program->setUniform("sOITRevealage", TextureUnits::oitRevealage);
+    program->setUniform("sOITAdditive", TextureUnits::oitAdditive);
     program->setUniform("sNoise", TextureUnits::noise);
     program->setUniform("sEnvMapCube", TextureUnits::envMapCube);
     program->setUniform("sShadowMapCube", TextureUnits::shadowMapCube);
@@ -355,6 +354,8 @@ std::shared_ptr<ShaderProgram> Shaders::initShaderProgram(std::vector<std::share
     program->setUniform("sIrradianceMapArray", TextureUnits::irradianceMapArray);
     program->setUniform("sPrefilteredEnvMapArray", TextureUnits::prefilteredEnvMapArray);
     program->setUniform("sMainTexArray", TextureUnits::mainTexArray);
+    program->setUniform("sHologram", TextureUnits::hologram);
+    program->setUniform("sHologramArray", TextureUnits::hologramArray);
 
     // Uniform Blocks
     program->bindUniformBlock("Globals", UniformBlockBindingPoints::globals);

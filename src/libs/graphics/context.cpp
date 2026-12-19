@@ -92,6 +92,9 @@ void Context::installDebugOutput() {
         glPushDebugGroupPtr = nullptr;
         glPopDebugGroupPtr = nullptr;
     }
+    if (_options.debugOutput) {
+        return; // upstream's enableDebugOutput installed its callback
+    }
     auto callback = reinterpret_cast<DebugMessageCallbackProc>(SDL_GL_GetProcAddress("glDebugMessageCallback"));
     if (!callback) {
         return;
@@ -111,6 +114,55 @@ void Context::checkErrors(const char *where) {
         renderdiag::report("gl", std::string(where) + ":" + hex,
                            "glGetError " + hex + " after " + where);
     }
+}
+
+static const char *describeDebugType(GLenum type) {
+    switch (type) {
+    case GL_DEBUG_TYPE_ERROR:
+        return "error";
+    case GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR:
+        return "deprecated";
+    case GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR:
+        return "undefined behaviour";
+    case GL_DEBUG_TYPE_PORTABILITY:
+        return "portability";
+    case GL_DEBUG_TYPE_PERFORMANCE:
+        return "performance";
+    default:
+        return "other";
+    }
+}
+
+static void GLAD_API_PTR onDebugMessage(GLenum, GLenum type, GLuint id, GLenum severity, GLsizei, const GLchar *message, const void *) {
+    const char *format = "GL %s %u: %s";
+    const char *typeName = describeDebugType(type);
+    switch (severity) {
+    case GL_DEBUG_SEVERITY_HIGH:
+        error(LogChannel::Graphics, format, typeName, id, message);
+        break;
+    case GL_DEBUG_SEVERITY_MEDIUM:
+        warn(LogChannel::Graphics, format, typeName, id, message);
+        break;
+    // Low-severity messages are the driver's hints, kept with notifications so
+    // a log at the default level holds only its errors and warnings.
+    case GL_DEBUG_SEVERITY_LOW:
+    case GL_DEBUG_SEVERITY_NOTIFICATION:
+    default:
+        debug(LogChannel::Graphics, format, typeName, id, message);
+        break;
+    }
+}
+
+static void enableDebugOutput() {
+    if (!GLAD_GL_KHR_debug) {
+        warn("No GL debug output: the driver does not support KHR_debug", LogChannel::Graphics);
+        return;
+    }
+    glEnable(GL_DEBUG_OUTPUT);
+    // The callback runs inside the GL call that raised the message, so its
+    // line lands among the ones logged by the work that caused it.
+    glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+    glDebugMessageCallback(onDebugMessage, nullptr);
 }
 
 void Context::init() {
@@ -137,6 +189,9 @@ void Context::init() {
                                          "  Ensure your graphics driver supports OpenGL 4.0 Core Profile.") %
                                      versionStr % rendererStr % vendorStr));
     }
+    if (_options.debugOutput) {
+        enableDebugOutput();
+    }
 
     int maxBuffers;
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxBuffers);
@@ -161,6 +216,8 @@ void Context::init() {
     setBlendMode(BlendMode::None);
     _blendModes.push(BlendMode::None);
 
+    // Ours: debug groups + renderdiag callback. With the debugOutput option on,
+    // upstream's logging callback (enableDebugOutput, above) is kept instead.
     installDebugOutput();
 
     _inited = true;
@@ -636,6 +693,10 @@ void Context::setBlendMode(BlendMode mode) {
         case BlendMode::PremultipliedAlpha:
             glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
             glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            break;
+        case BlendMode::Premultiplied:
+            glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
             break;
         case BlendMode::Normal:
         default:

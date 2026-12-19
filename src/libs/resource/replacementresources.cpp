@@ -75,10 +75,10 @@ Resource ReplacementResources::get(const ResourceId &id) {
     return *data;
 }
 
-// The replacements are the game's, not a list's: a detached list reads the
-// same ones.
+// A detached list reads the replacements as they stood when it was taken: one
+// set or removed in the game afterwards does not reach it.
 std::unique_ptr<IResources> ReplacementResources::detached(const std::set<ResourceOwner> &excludedOwners) const {
-    return std::make_unique<ReplacementResources>(_backend->detached(excludedOwners), _replacements);
+    return std::make_unique<ReplacementResources>(_backend->detached(excludedOwners), _replacements.snapshot());
 }
 
 std::optional<Resource> ReplacementResources::find(const ResourceId &id) {
@@ -117,6 +117,12 @@ std::vector<ResourceSourceRef> ReplacementResources::explain(const ResourceId &i
         sources.push_back(std::move(source));
     }
     return sources;
+}
+
+ResourceViewIdentity ReplacementResources::viewIdentity(const std::set<ResourceOwner> &excludedOwners) const {
+    auto identity = _backend->viewIdentity(excludedOwners);
+    identity.replacements = _replacements.generation();
+    return identity;
 }
 
 std::uint64_t ReplacementResources::generation() const {

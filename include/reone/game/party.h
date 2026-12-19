@@ -63,6 +63,12 @@ enum class XPSource {
     Script /**< a script award naming a creature outside the party, or a class gained */
 };
 
+/**
+ * An amount of experience worked out in floats, kept within int range; a NaN
+ * gives the least int.
+ */
+int experienceInRange(float xp);
+
 enum class RosterKind {
     Npc,
     Puppet,
@@ -99,13 +105,13 @@ struct AIScriptRow {
 
 class Party {
 public:
-    // PARTYTABLE.res stores one ownership count per card type plus one spare
-    // entry: KotOR I ships eighteen card types, KotOR II twenty-three.
-    static constexpr size_t kK1PazaakCardCount = 19;
-    static constexpr size_t kK2PazaakCardCount = 24;
-    static constexpr size_t kMaxPazaakCardCount = kK2PazaakCardCount;
+    // The Pazaak card types a collection counts: KotOR I has eighteen, KotOR
+    // II twenty-three.
+    static constexpr size_t kK1PazaakCardTypes = 18;
+    static constexpr size_t kK2PazaakCardTypes = 23;
+    static constexpr size_t kMaxPazaakCardTypes = kK2PazaakCardTypes;
     static constexpr size_t kK1PazaakSideDeckSize = 10;
-    using PazaakCardCounts = std::array<int, kMaxPazaakCardCount>;
+    using PazaakCardCounts = std::array<int, kMaxPazaakCardTypes>;
     using PazaakSideDeck = std::array<int, kK1PazaakSideDeckSize>;
     static constexpr size_t kK1NpcCount = 9;
     static constexpr size_t kK2NpcCount = 12;
@@ -196,22 +202,30 @@ public:
     void retireRuntimeSession();
 
     void clear();
-    /** The next member takes the lead; the one leading goes to the back. A new leader's drive starts at rest. */
+    /**
+     * Ours (the harness's switchleader): the next member takes the lead; the
+     * one leading goes to the back. A new leader's drive starts at rest.
+     */
     void switchLeader(bool sound = true);
     /**
-     * Rotate the lead, up to three times, to the next member neither dead nor
-     * downed. True when the lead moved; the select sound then plays once.
+     * The count-th member after the leader neither dead nor downed, counted
+     * round the party, takes the lead, as changing character does: the
+     * change-character key and Tab (\p count 1), the in-game menus' arrows,
+     * and the leader's death. A negative count counts back as many members
+     * standing: KotOR's left portrait arrow (-1). The lead goes straight to
+     * that member, the party's order kept, in one leader change.
+     * @param sound whether the select sound plays when another member leads
+     * @return whether that member, not the one leading before, now leads
      */
-    bool changeToNextLivingMember(bool sound);
+    bool changeToNextLivingMember(int count, bool sound);
     /**
-     * Hands control to the next member standing, as the change-character key
-     * does; with no one else standing, control stays where it is.
+     * The member at party place \p place (1 or 2: the ones the HUD's and the
+     * in-game menus' portrait buttons show) takes the lead (changeLeader)
+     * when it can: it is there, neither dead nor downed.
+     * @param sound whether the select sound plays when it takes the lead
+     * @return whether it now leads
      */
-    bool selectNextStandingMember();
-    /** Hands control to the member at index; one who is absent or down cannot take it. */
-    bool selectStandingMember(int index);
-    /** Hands control to the member standing who comes before the leader, the last in the party's order. */
-    bool selectPreviousStandingMember();
+    bool changeToMember(int place, bool sound);
 
     /**
      * The player's own leader switch (Tab, a HUD portrait). In co-op, the host
@@ -233,9 +247,17 @@ public:
     void forgetConsoleLeader() { _consoleLeader.reset(); }
     void playerSwitchLeader();
     void playerSetLeaderByIndex(int index);
+    /**
+     * Ours: changeToNextLivingMember and changeToMember for the player's own
+     * switches (change-character key, Tab, menu arrows, portraits), which
+     * count only members the player may lead (canPlayerLead). The leader's
+     * death promotion keeps the unfiltered ones.
+     */
+    bool playerChangeToNextLivingMember(int count, bool sound);
+    bool playerChangeToMember(int place, bool sound);
 
     bool isEmpty() const;
-    bool isSoloMode() const { return _solo; }
+    bool isSoloMode() const { return _persistedState.soloMode; }
 
     int getSize() const;
     std::shared_ptr<Creature> getLeader() const;
@@ -374,12 +396,15 @@ public:
      */
     void setPartyLeaderByIndex(int index, bool sound = true);
     /**
-     * The member at \p index takes the lead, as setPartyLeaderByIndex hands
-     * it, and a new leader's drive starts at rest.
+     * The player hands the lead to the member at \p index in one leader
+     * change, as changing character does: the members ahead of it move to
+     * the back in their order, and a new leader's drive starts at rest.
      *
      * @param sound whether the new leader makes its select sound
+     * @return whether it now leads: never for an index outside the party or
+     *         an entry naming nothing; a leader's script may hand the lead on
      */
-    void changeLeader(int index, bool sound = true);
+    bool changeLeader(int index, bool sound = true);
     void setPlayer(const std::shared_ptr<Creature> &player);
     void setActualPlayer(const std::shared_ptr<Creature> &player) { _actualPlayer = player; }
     /** Leaving solo mode ends the party's stealth. */
@@ -697,17 +722,17 @@ public:
      */
     void acquireReceivedItem(Object &receiver, const Item &item);
 
-    // Pazaak state stored in PARTYTABLE.res. The final ownership slot is retained
-    // verbatim even though side decks only use the card-type IDs before it.
+    // The party's Pazaak collection, a count of each card type, and its side
+    // deck, which names card types.
     bool hasValidPazaakData() const { return _pazaakDataValid; }
     const PazaakCardCounts &pazaakCardCounts() const { return _pazaakCardCounts; }
-    /// Number of ownership entries the loaded table actually carries.
-    size_t pazaakCardCount() const { return _pazaakCardCount; }
+    /// Number of card types the collection counts.
+    size_t pazaakCardTypes() const { return _pazaakCardTypes; }
     const PazaakSideDeck &pazaakSideDeck() const { return _pazaakSideDeck; }
     void setPazaakData(
         PazaakCardCounts counts,
         PazaakSideDeck sideDeck,
-        size_t cardCount = kK1PazaakCardCount);
+        size_t cardTypes = kK1PazaakCardTypes);
     void setPazaakSideDeck(PazaakSideDeck sideDeck);
     /** Takes up to count cards of one kind from the collection. */
     void removePazaakCards(int card, int count);
@@ -948,7 +973,6 @@ private:
     std::vector<Member> _members;
     /** The leader switchleader chose (markConsoleLeader); empty once the lead changes any other way. */
     std::weak_ptr<Creature> _consoleLeader;
-    bool _solo {false};
     int _gold {0};
     int _xp {0};
     std::vector<float> _itemCostMultipliers;
@@ -957,7 +981,7 @@ private:
     int _returnStrRef {kDefaultReturnStrRef};
     int _returnQueryStrRef {kDefaultReturnQueryStrRef};
     bool _pazaakDataValid {false};
-    size_t _pazaakCardCount {kK1PazaakCardCount};
+    size_t _pazaakCardTypes {kK1PazaakCardTypes};
     PazaakCardCounts _pazaakCardCounts {};
     PazaakSideDeck _pazaakSideDeck {};
     PersistedState _persistedState;
@@ -1028,6 +1052,7 @@ private:
     void saveLeaderAttackTarget();
     void onLeaderChanged(const std::shared_ptr<Creature> &previous, bool sound = true);
     /** The player's change of leader: a leader other than \p previous starts with its drive at rest. */
+    bool changeToNextMemberWhere(int count, bool sound, const std::function<bool(const std::shared_ptr<Creature> &)> &canLead);
     void restNewLeaderDrive(const std::shared_ptr<Creature> &previous);
     void playLeaderSelectSound();
 

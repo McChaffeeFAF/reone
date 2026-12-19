@@ -39,6 +39,7 @@
 #include "reone/graphics/types.h"
 #include "reone/input/event.h"
 #include "reone/movie/movie.h"
+#include "reone/resource/parser/gff/gvt.h"
 #include "reone/resource/parser/gff/nfo.h"
 #include "reone/script/routines.h"
 #include "reone/system/fixedstep.h"
@@ -89,6 +90,8 @@
 #include "location.h"
 #include "messagelog.h"
 #include "usersettings.h"
+#include "object.h"
+#include "object/item.h"
 #include "options.h"
 #include "party.h"
 #include "pazaaksession.h"
@@ -123,6 +126,7 @@ class Texture;
 
 namespace resource {
 
+class IModulePreparation;
 class PreparedModuleLoad;
 class SaveWorkingState;
 
@@ -176,9 +180,13 @@ class SaveLoad;
 class StoreGUI;
 class UpgradeSelectionGUI;
 
+enum class AbilitiesView;
+
 struct CameraStyle;
 struct TrapTypeRow;
 struct UpgradeScreenRequest;
+
+enum class InventoryFilter;
 
 /**
  * Temporary death recovery's millisecond counters, independent of world simulation.
@@ -222,7 +230,9 @@ public:
         }
         _hostileScanElapsed += elapsedMilliseconds;
         if (_hostileScanElapsed > kHostileScanMilliseconds) {
-            _hostileScanElapsed = 0;
+            // The next scan is timed from when this one was due. However many
+            // came due at once, one is made.
+            _hostileScanElapsed %= kHostileScanMilliseconds;
             if (scan()) {
                 _safeElapsed = 0;
                 return false;
@@ -481,17 +491,34 @@ public:
      * Report, and clear, whether a break in gameplay time has occurred since
      * the last call.
      *
-     * Loading a module blocks for as long as reading it takes, and that wall
-     * time is not time the game world experienced. The caller owns the frame
-     * clock, so it is the caller that has to open a new epoch; this only says
-     * that one is due.
+     * Loading a module blocks for as long as reading it takes, and writing a
+     * save for as long as that takes, and that wall time is not time the game
+     * world experienced. The caller owns the frame clock, so it is the caller
+     * that has to open a new epoch; this only says that one is due.
      */
     bool consumeTimingDiscontinuity();
+
     /**
-     * The world waits while the window is out of focus: none of that time
-     * passes in it, and its clock takes up again from the next update.
+     * Shows a frame while a load is under way: services the window, has the
+     * game draw with renderLoadFrame, presents it and keeps sound playing.
+     * Returns false when the application is to quit, which ends the load.
      */
-    void holdWorldClock() { _worldClockSample.reset(); }
+    using LoadFramePump = std::function<bool()>;
+    void setLoadFramePump(LoadFramePump pump) { _loadFramePump = std::move(pump); }
+    /** Draws what a loading frame shows: the loading screen or a movie, never the world being built. */
+    void renderLoadFrame();
+    /**
+     * The frame last drawn with render has been presented. One drawn between
+     * two steps of a load counts as a frame of the load.
+     */
+    void framePresented();
+    /**
+     * A point in a module load between two pieces of work. When a frame is
+     * due one is shown; otherwise this costs a clock read.
+     */
+    void loadYield();
+    /** A yield where the loading bar moves on to the given progress. */
+    void loadProgress(int progress);
 
     /**
      * @return where the system cursor is to be moved, in screen coordinates,
@@ -500,23 +527,33 @@ public:
     std::optional<glm::ivec2> consumePointerWarp();
 
     /**
-     * Play a movie, ending any module transition movies.
+     * Play a movie whose file is found, recording it as seen; a movie not
+     * found plays nothing. The queued movies not yet played play first, the
+     * movie after them unless it is one of them, and the queue is emptied;
+     * a movie already playing plays to its end first.
      *
      * @param streamingMusic whether area music set to play through movies
-     *        plays on while it runs
-     * @return whether the movie plays
+     *        plays on while the queued movies and this one run
+     * @return whether the movie is to play
      */
     bool playVideo(const std::string &name, bool streamingMusic = false);
     /**
-     * Adds a movie to the queue that playMovieQueue plays, once. A movie that
-     * is not skippable plays to its end.
+     * QueueMovie: add a movie whose file is found to the script's movie
+     * queue, unless it is there, and record it as seen. One queued as not
+     * \p skippable plays to its end.
      */
     void queueMovie(const std::string &name, bool skippable);
-    /** TSL: tells a new game the completion record kept from the games before it, as GBL_GAME_COMPLETE. */
+    /**
+     * Tells TSL's scripts, in GBL_GAME_COMPLETE, the completion record kept
+     * from the games before: from 0 to the most a global number holds.
+     */
     void tellGameCompleted();
     /**
-     * Plays the queued movies in order, ahead of a transition's, and empties
-     * the queue; whether a movie plays.
+     * PlayMovieQueue: play the script's movie queue in its order, before any
+     * movies waiting for a module transition, and empty the queue; whether a
+     * movie plays. In KotOR a queue holding the evil ending's movie begins the
+     * evil ending: its music starts over as every list of movies starts, and
+     * plays until the credits end.
      */
     bool playMovieQueue();
 
@@ -527,6 +564,13 @@ public:
      * starts wait.
      */
     bool holdsWorld() const;
+    /**
+     * The seconds the world's clock goes through in the current frame: none
+     * while a pause or a menu holds the world, or while time is stopped.
+     */
+    float worldClockStep() const { return _worldClockStep; }
+    /** The share of full speed the world runs at: less than one only under the sequel's gameover panel. */
+    float deathTimeScale() const { return _deathTimeScale; }
     /**
      * Whether a conversation may speak its first line now. Conversations may
      * speak once a second has passed since the player arrived in a module, by
@@ -642,11 +686,17 @@ public:
     Combat &combat() { return _combat; }
     const Combat &combat() const { return _combat; }
     Journal &journal() { return _journal; }
+    /** The inventory's filter, kept from one session to the next. */
+    InventoryFilter inventoryFilter() const { return _inventoryFilter; }
+    void setInventoryFilter(InventoryFilter filter) { _inventoryFilter = filter; }
     MessageLog &messageLog() { return _messageLog; }
     FloatingText &floatingText() { return _floatingText; }
     VisualEffectPresenter &visualEffectPresenter() { return _visualEffectPresenter; }
     ScriptRunner &scriptRunner() { return *_scriptRunner; }
     bool hasScriptRunner() const { return _scriptRunner != nullptr; }
+    /** The abilities screen's view, kept from one session to the next. */
+    AbilitiesView abilitiesView() const { return _abilitiesView; }
+    void setAbilitiesView(AbilitiesView view) { _abilitiesView = view; }
     /** The next place in the order in which creatures join their factions. */
     uint32_t nextFactionJoinOrder() { return ++_factionJoinOrder; }
     Map &map() { return *_map; }
@@ -785,7 +835,11 @@ public:
     void setLeaderAnswersInDialog(bool leader) { _leaderAnswersInDialog = leader; }
     /** The party leader, rather than the player character, answers in conversations. */
     bool leaderAnswersInDialog() const { return _leaderAnswersInDialog; }
-    /** For a moment after a conversation's line or its replies come up, the left button and Return do nothing. */
+    /**
+     * For a moment after a conversation's line or its replies come up, the
+     * left button does nothing; Return still skips a line or chooses a reply
+     * at once.
+     */
     void coolDownConversationClicks();
     /**
      * Whether a conversation is under way: from the moment one is asked for,
@@ -794,23 +848,32 @@ public:
      * starts.
      */
     bool isDialogUnderWay() const { return _dialogUnderWay; }
+    /** Once no conversation is under way, a pointer its lines hid shows again. */
     void setDialogUnderWay(bool underWay) {
         _dialogUnderWay = underWay;
         if (!underWay) {
+            _conversationHidesPointer = false;
             _conversationIgnoresStartRange = false;
         }
     }
+    /**
+     * A conversation's line hides the pointer while it plays; replies listed
+     * to choose from show it again.
+     */
+    void setConversationHidesPointer(bool hides) { _conversationHidesPointer = hides; }
 
     /**
      * Show a message box dismissed with OK, with the icon \p iconResRef names
      * if any (see ConfirmPopup::show), in the given colours or in those the
-     * box has. False when the popup cannot be loaded.
+     * box has, sounding as it opens unless \p openSound is false. False when
+     * the popup cannot be loaded.
      */
     bool showMessagePopup(
         const std::string &message,
         const std::string &iconResRef = "",
         std::function<void()> onConfirm = {},
-        const std::optional<PopupColors> &colors = std::nullopt);
+        const std::optional<PopupColors> &colors = std::nullopt,
+        bool openSound = true);
     /**
      * TSL: a script's message box, showing \p text with the icon
      * \p iconResRef when it names one. Play pauses while it shows, unless it
@@ -819,13 +882,15 @@ public:
     void showScriptMessageBox(const std::string &text, const std::string &iconResRef = "");
     /**
      * Show a Yes/No message box, in the given colours or in those the box
-     * has. False when the popup cannot be loaded.
+     * has, sounding as it opens unless \p openSound is false. False when the
+     * popup cannot be loaded.
      */
     bool showConfirmPopup(
         const std::string &message,
         std::function<void()> onConfirm,
         std::function<void()> onCancel = {},
-        const std::optional<PopupColors> &colors = std::nullopt);
+        const std::optional<PopupColors> &colors = std::nullopt,
+        bool openSound = true);
     /**
      * TSL: show a datapad's identified description in the datapad box, with
      * OK only, and mark the datapad shown. Play pauses while it shows, as for
@@ -837,16 +902,16 @@ public:
     void closeMessagePopup();
     /**
      * Pause play for a situation the player enabled in the autopause options.
-     * In the window after a door is opened, unlocked or bashed, the pause is
-     * deferred instead.
+     * In the window after a door is opened, unlocked or bashed, the pause for
+     * a sighted enemy is deferred instead.
      *
      * @param reason the situation
      */
     void requestAutoPause(AutoPauseReason reason);
     /**
-     * Opens the window in which the next autopause waits a second, unless a
-     * deferred autopause is already waiting. Opening, unlocking or bashing a
-     * door opens it.
+     * Opens the window in which a sighted enemy's autopause waits a second,
+     * unless a deferred autopause is already waiting. Opening, unlocking or
+     * bashing a door opens it.
      */
     void delayNextEnemyAutoPause();
     const AutoPauseOptions &autoPauseOptions() const { return _options.game.autoPause; }
@@ -879,6 +944,11 @@ public:
      * passed over.
      */
     std::shared_ptr<Object> nearestObjectToPointer(const Creature &leader, int x, int y);
+    /**
+     * How far from the leader an object can be targeted: 30 m when it is
+     * \p hostile; otherwise 10 m in TSL, 30 m in KotOR.
+     */
+    float targetRange(bool hostile) const;
     void setKeepStealthInDialog(bool value) { _keepStealthInDialog = value; }
     void initK2Routines();
 
@@ -985,7 +1055,15 @@ public:
 
     // END Minigames
 
+    /**
+     * Opens the in-game menu at \p tab; a page the menu does not offer leaves
+     * the screen as it is. When the menu opens over the game, k_sup_guiopen
+     * runs, the page shows and k_pend_screenchg runs; moving between pages
+     * runs neither.
+     */
     void openInGameMenu(InGameMenuTab tab);
+    /** The in-game menu has come up on a page, or moved to another: k_pend_screenchg runs. */
+    void onInGameMenuPageChanged();
     /** The roster index whose inventory the menu shows, or -1 when it is closed. */
     int inventoryMenuCharacter() const;
     /** The SUBSCREEN_ID_* of the open in-game menu tab; 0 when the menu is closed. */
@@ -994,7 +1072,7 @@ public:
     float baseItemCostMultiplier(int baseItem) const;
     void setBaseItemCostMultiplier(int baseItem, float multiplier);
     /** Control returns to this party member when the conversation it handed on ends. */
-    void setPostDialogCharacterSwitch(const std::shared_ptr<Creature> &creature) { _postDialogCharacterSwitch = creature; }
+    void setPostDialogCharacterSwitch(const std::shared_ptr<Creature> &creature);
     void cancelPostDialogCharacterSwitch() { _postDialogCharacterSwitch.reset(); }
     /**
      * When a member was stored, pass the lead on one member at a time, at most
@@ -1279,9 +1357,9 @@ public:
     /** Stops the loading-screen music; the track stays set for the next loading screen. */
     void stopLoadMusic();
     /**
-     * Fades the menu music out for a fixed wait and then stops it, holding
-     * everything else meanwhile, as starting a new game or loading a save
-     * from the main menu does.
+     * Fades the menu music to silence over a fixed wait and then stops it,
+     * holding everything else meanwhile, as starting a new game or loading a
+     * save from the main menu does.
      */
     void fadeOutMenuMusic();
     /**
@@ -1393,6 +1471,8 @@ public:
     /** A script shows placed camera \p cameraId in the running conversation; nothing happens without one. */
     void showConversationPlacedCamera(int cameraId);
 
+    /** Ends the bark under way, if any, and stops its sound. */
+    void endBark();
     /**
      * SetDialogPlaceableCamera: during a dialog, cut to the area's static
      * camera `cameraId` for the rest of the current entry. False when no
@@ -1435,6 +1515,8 @@ public:
      */
     void setBarkBubbleText(std::string text, float duration, uint32_t speaker = script::kObjectInvalid,
                            bool ignoresDistance = false);
+    /** The bark the bubble shows lasts as long as \p voice, its sound, plays, in place of its time; none keeps its time. */
+    void setBarkBubbleVoice(std::shared_ptr<audio::AudioSource> voice);
     /**
      * TSL: the bark bubble's left and top edges, in the interface's authored
      * canvas units, each unless -1, for every bark until they are set again.
@@ -1458,12 +1540,22 @@ public:
      * Plays \p sound, a barked line's sound, from where \p speaker stands,
      * cutting off the bark sound before it. A creature's head speaks the line
      * once when the sound has lip data.
+     *
+     * @return the sound playing; none when it could not be played
      */
-    void playBarkSound(Object &speaker, const std::string &sound);
+    std::shared_ptr<audio::AudioSource> playBarkSound(Object &speaker, const std::string &sound);
     /** Show a combat-mode line for the controlled character. */
     void presentCombatMessage(int strref);
     /** End the choice of a party member to use an item on, if the main interface is making one. */
     void cancelPartyItemTarget();
+    /**
+     * A target column's key, \p column from the left, for the main interface,
+     * while play is on the screen with no conversation under way and the game
+     * not over.
+     */
+    void pressTargetActionKey(int column);
+    /** A personal bar's key, \p bar from the left, for the main interface, under the same rule. */
+    void pressPersonalActionKey(int bar);
     /** Append a feedback line from a string reference, filling the given custom tokens. */
     void addFeedbackMessage(int strRef, const std::map<int, std::string> &tokens = {});
 
@@ -1471,17 +1563,33 @@ public:
     void submitStatusSummary(StatusSummaryCategory category, int amount = 0, std::vector<std::string> items = {});
     StatusSummaryAccumulator &statusSummary() { return _statusSummary; }
     /**
+     * Whether play is ready for a pending status summary: no conversation
+     * under way, no message or tutorial box up, and no fade running, darkening
+     * the screen or held for a conversation.
+     */
+    bool statusSummaryMayCome() const;
+    /**
      * A status summary was taken down or passed by unseen. TSL then looks for
      * the story's reaction to the player character's alignment, and, the first
      * time the player's own character can level up, runs the level-up dialog.
      */
     void finishStatusSummaryCycle();
     int getPlotXP(const std::string &plotName);
+    /**
+     * The status summary shows: unless the game is paused already or a
+     * conversation is under way, the game pauses until the summary closes.
+     */
+    void pauseForStatusSummary();
+    /** The status summary closes: the pause it made ends. */
+    void endStatusSummaryPause();
 
-    /** Award the whole-number percentage used by the GivePlotXP script routine. */
+    /** Award the whole-number percentage of a plot's experience the GivePlotXP script routine names, rounded up. */
     void awardPlotXP(const std::string &plotName, int percentage);
 
-    /** Award an authored DLG/JRL fraction, where 0.2 means twenty percent. */
+    /**
+     * Award a conversation's fraction of a plot's experience, where 0.2 means
+     * twenty percent: the percentage is rounded up, then the experience.
+     */
     void awardPlotXPByIndex(int plotIndex, float fraction);
 
     Screen currentScreen() const {
@@ -1537,6 +1645,14 @@ public:
     glm::ivec2 pointerPosition() const {
         return _pointer->position();
     }
+    /** Moves the pointer, and the system cursor with it, to \p position. */
+    void movePointerTo(glm::ivec2 position);
+    /**
+     * Moves the pointer to \p position for a screen or panel that opens with
+     * it there, and returns where it is to go back to as that closes: where
+     * it stood, or where a mouse look the opening ends began.
+     */
+    glm::ivec2 movePointerForOpening(glm::ivec2 position);
 
     /**
      * Whether the mouse should be captured now: what the game asked for
@@ -1557,6 +1673,10 @@ public:
     // Module loading
 
     /**
+     * Loads a module before returning. Not while a transition is pending
+     * (isTransitionPending()): the engine holds input and command files back
+     * until it ends. A transition only scheduled stays scheduled.
+     *
      * @param entry waypoint tag to spawn at, or empty string to spawn at default location
      */
     bool loadModule(
@@ -1567,10 +1687,20 @@ public:
     void scheduleModuleTransition(const std::string &moduleName, const std::string &entry);
     void scheduleModuleTransitionWithMovies(const std::string &moduleName, const std::string &entry, std::vector<std::string> movies);
     bool isModuleTransitionScheduled() const { return !_nextModule.empty(); }
+    /**
+     * Whether a scheduled transition has been taken up and waits for its
+     * destination, or a load is under way: one reading its rooms over several
+     * frames, or one that runs in one go. A transition only scheduled does not
+     * count. The world and its clock are held meanwhile and the frames show
+     * the loading picture; input and command files wait for the load's end.
+     */
+    bool isTransitionPending() const { return _transition || _load; }
 
     // Load a savegame. The slot is the durable identity discovered by
     // discoverSavedGames(); it is mounted verbatim rather than re-resolved, so
-    // the slot the player picked is the slot that gets loaded.
+    // the slot the player picked is the slot that gets loaded. Not while a
+    // transition is pending, as with loadModule. A transition only scheduled
+    // ends with the session, unless the save cannot be prepared.
     bool loadGame(const resource::SaveSlotDescriptor &slot);
 
     struct PreparedDestinationModule {
@@ -1715,19 +1845,14 @@ public:
     bool forceSpeed() const { return _options.game.forceSpeed; }
     /** Off takes the speed blur away at once; on draws one already asked for. */
     void setForceSpeed(bool on);
+    /** Whether the sound device renders environmental effects, which needs a reverb. */
+    bool environmentalEffectsAvailable() const;
     /**
-     * The highest EAX level the sound device renders: EAX 3 with EFX's EAX
-     * reverb, EAX 2 with its standard reverb, which carries EAX 2's
-     * properties, and none without effects.
+     * Keeps \p on as the player's choice of environmental effects. On renders
+     * the rooms' environments, obstruction and air absorption, as far as the
+     * device renders them, and off renders none of them.
      */
-    int bestEAXLevel() const;
-    /**
-     * Keeps EAX level \p level as the player's choice and runs the sound at
-     * it, as far as the device renders it, or at none while software sound is
-     * forced. Any level but 0 renders the rooms' environments; levels 1 to 3
-     * all render them at the device's fullest reverb.
-     */
-    void setEAXLevel(int level);
+    void setEnvironmentalEffects(bool on);
     /** Write the gameplay options to the configuration. */
     void saveGameplayOptions() const;
     /**
@@ -1762,8 +1887,16 @@ public:
         uint32_t actor = script::kObjectInvalid,
         uint32_t subject = script::kObjectInvalid,
         uint32_t param = 0);
-    /** As above, for a window that hands its action back to \p onClosed once dismissed. */
+    /**
+     * Asks for tutorial window id ahead of what it holds back: onClosed runs
+     * once the window is dismissed, or on the next frame should the window
+     * not show after all (tutorial windows turned off, the window shown
+     * meanwhile, or another window asked for in the same frame). False,
+     * keeping nothing, when the window will not show.
+     */
     bool requestTutorialWindow(int id, std::function<void()> onClosed);
+    /** Drops tutorial window id, asked for but not yet open, with what it holds back. */
+    void cancelTutorialRequest(int id);
     /** The string of a feedbacktext.2da row; none for a blank cell or a row outside the table. */
     std::optional<int> feedbackTextStrRef(int row) const;
     /** ChemicalCreate: what the lab station makes. It has no rows when the table is missing, as in KotOR. */
@@ -2190,6 +2323,8 @@ public:
     bool isVideoEffectHeldByScript() const { return _scriptVideoEffectHeld; }
     /** A swoop race or turret session is running. */
     bool isMiniGameActive() const;
+    /** Where the bike or the turret of the minigame that runs is; none without one. */
+    std::optional<glm::vec3> miniGamePlayerPosition() const;
     /**
      * Destroy the target after the delay, through a destroy event whose
      * caller is \p callerId, kept whether or not that object still exists. A
@@ -2248,6 +2383,8 @@ public:
     bool isMouseLooking() const;
     /** In play, the HUD holds the pointer at the screen point, over the world behind it. */
     bool isPointerOnHUD(int x, int y) const;
+    /** In play, the part of the HUD's target menu at the screen point (HUD::targetMenuPartAt). */
+    TargetMenuPart targetMenuPartAt(int x, int y) const;
     /** End the game on the next frame, returning to the main menu. */
     void requestEndGame() {
         _endGamePending = true;
@@ -2334,6 +2471,13 @@ public:
         return calendarDay(_worldTimeMilliseconds);
     }
 
+    /** The calendar year of the current day. */
+    uint32_t worldTimeYear() const { return worldTimeDay() / kCalendarDaysInYear; }
+    /** The calendar month of the current day, from 1 to 12. */
+    uint32_t worldTimeMonth() const { return worldTimeDay() / kCalendarDaysInMonth % kCalendarMonthsInYear + 1; }
+    /** The day of the month of the current day, from 1 to 28. */
+    uint32_t worldTimeDayOfMonth() const { return worldTimeDay() % kCalendarDaysInMonth + 1; }
+
     /** World milliseconds elapsed within the current calendar day. */
     uint32_t worldTimeOfDay() const {
         return calendarTimeOfDay(_worldTimeMilliseconds);
@@ -2368,6 +2512,12 @@ public:
     uint32_t worldTimeHour() const {
         return worldTimeOfDay() / millisecondsPerWorldHour();
     }
+    /** The minute of the current hour, which lasts Mod_MinPerHour minutes: from 0 to Mod_MinPerHour - 1. */
+    uint32_t worldTimeMinute() const { return worldTimeOfDay() % millisecondsPerWorldHour() / kMillisecondsInMinute; }
+    /** The second of the current minute, from 0 to 59. */
+    uint32_t worldTimeSecond() const { return worldTimeOfDay() % kMillisecondsInMinute / kMillisecondsInSecond; }
+    /** The millisecond of the current second, from 0 to 999. */
+    uint32_t worldTimeMillisecondOfSecond() const { return worldTimeOfDay() % kMillisecondsInSecond; }
     /**
      * Whether it is dusk or night in the module, from the hour of the world
      * clock against the module's dawn and dusk hours. Equal hours are day all
@@ -2519,6 +2669,10 @@ public:
 
     // Global variables
 
+    /** A global number is kept in a signed byte, as saves store it. */
+    static constexpr int kMinGlobalNumber = resource::GVT::kMinNumber;
+    static constexpr int kMaxGlobalNumber = resource::GVT::kMaxNumber;
+
     bool getGlobalBoolean(const std::string &name) const;
     int getGlobalNumber(const std::string &name) const;
     std::shared_ptr<Location> getGlobalLocation(const std::string &name) const;
@@ -2599,6 +2753,11 @@ public:
         const std::string &name,
         bool initialSaveRestore,
         std::shared_ptr<const resource::SaveWorkingState> workingState);
+    void unlockPlanetSongsOf(const std::string &name);
+    /** Checks what the director prepared and makes it a destination to load. */
+    PreparedDestinationModule validateDestination(
+        std::unique_ptr<resource::PreparedModuleLoad> resources,
+        bool initialSaveRestore);
     bool restoreSaveLoad(PreparedSaveLoad prepared);
     bool loadPreparedModule(
         PreparedDestinationModule prepared,
@@ -2606,6 +2765,32 @@ public:
         bool initialSaveRestore,
         bool resourcesCommitted,
         std::shared_ptr<const resource::SaveWorkingState> sourceWorkingState = nullptr);
+    struct ModuleLoad;
+    /** The load under way, from the leaving of its source to its arrival. */
+    std::shared_ptr<ModuleLoad> _load;
+    std::shared_ptr<ModuleLoad> beginLoad(
+        PreparedDestinationModule prepared,
+        std::string entry,
+        bool initialSaveRestore,
+        bool resourcesCommitted,
+        std::shared_ptr<const resource::SaveWorkingState> sourceWorkingState);
+    /**
+     * Takes the load under way a step further, and ends it when it is done
+     * or has failed.
+     *
+     * @param until when a step that reads rooms stops, to give the frame
+     *        back; none for a load that runs to its end, showing its own
+     *        frames
+     * @return whether the load has more to do
+     */
+    bool stepLoad(std::optional<std::chrono::steady_clock::time_point> until);
+    bool runLoadStage(ModuleLoad &load, std::optional<std::chrono::steady_clock::time_point> until);
+    /** Whether the load under way has given its frame back between two steps. */
+    bool isLoadBetweenSteps() const;
+    /** @return whether the source module was left; it is whole if not */
+    bool leaveSourceModule(ModuleLoad &load);
+    void commitDestination(ModuleLoad &load);
+    void buildDestination(ModuleLoad &load);
     void validatePreparedDestination(
         const PreparedDestinationModule &prepared) const;
     void validatePartyLoad(const resource::Gff *partyTable) const;
@@ -2639,7 +2824,6 @@ public:
     void deserializePazaakPartyTable(resource::Gff &ptGff);
     void deserializeGalaxyMap(resource::Gff &ptGff);
     void resetGalaxyMap();
-    void serializePazaakPartyTable(resource::Gff &ptGff) const;
     void deserializePartyMembers(resource::Gff &ptGff);
     void deserializeJournal(const resource::Gff &ptGff);
     void deserializeInventory(resource::Gff &inventoryGff);
@@ -2755,7 +2939,7 @@ private:
     bool _soloModeQueryOpen {false};
     bool _freeLook {false};
     bool _playerInputBlocked {false};
-    /** When the left button and Return last started cooling down. */
+    /** When the left button last started cooling down. */
     std::optional<uint32_t> _clickCooldownStart;
     /** See isLeftButtonHeld. */
     bool _leftButtonHeld {false};
@@ -2803,19 +2987,35 @@ private:
     bool _instantDoorTransitions {false};
     std::string _miniGameModule;
 
+    /**
+     * A movie waiting to play, whether area music set to play through movies
+     * plays on while it runs, and whether Escape or a click ends it.
+     */
     struct QueuedMovie {
         std::string name;
+        bool streamingMusic {false};
         bool skippable {true};
     };
 
     std::shared_ptr<movie::IMovie> _movie;
-    /** Whether a click ends the movie playing. */
+    /** Whether Escape or a click ends the movie playing. */
     bool _movieSkippable {true};
-    /** The movies queued for playMovieQueue. */
-    std::vector<QueuedMovie> _movieQueue;
-    /** The queued movies still to play, after the one playing. */
-    std::queue<QueuedMovie> _queuedMoviesPlaying;
-    std::queue<std::string> _moduleTransitionMovies;
+    /**
+     * The movies queued by scheduled transitions, each found and once, until
+     * a script's movie plays them, the next module is loaded or the
+     * transition's scheduling is taken back.
+     */
+    std::vector<std::string> _moduleTransitionMovies;
+    /** The movies to play, in turn, once the one playing ends. */
+    std::deque<QueuedMovie> _movieQueue;
+    /** The movies a script queued to play together, each found and once. */
+    std::vector<std::string> _scriptMovies;
+    /** Those of the script's movies queued as ones that cannot be skipped. */
+    std::set<std::string> _unskippableScriptMovies;
+    /** KotOR's evil ending is under way: from the queue holding its movie to the end of the credits, or of the session. Its movies play without their sound. */
+    bool _evilEndingInProgress {false};
+    /** KotOR's evil ending music, started as each list of movies starts while the evil ending is under way. */
+    std::shared_ptr<audio::AudioSource> _endingMusic;
     std::shared_ptr<PresentationPointer> _pointer;
     float _gameSpeed {1.0f};
     CameraType _cameraType {CameraType::ThirdPerson};
@@ -2827,6 +3027,12 @@ private:
     std::optional<CameraType> _updatedCameraType;
     CameraType _savedCameraType {CameraType::ThirdPerson};
     bool _paused {false};
+    /** Whether a pause or a menu held the world as the last frame ended. */
+    bool _worldWasHeld {false};
+    /** The seconds that passed before a menu held the world, which it has yet to live through. */
+    float _worldTimeOwed {0.0f};
+    /** The seconds the world's clock goes through in the current frame; see worldClockStep(). */
+    float _worldClockStep {0.0f};
     /** The sound mode the world's sounds were last paused or resumed for. */
     SoundMode _soundMode {SoundMode::Playing};
     int _motionBlurPrograms {0};
@@ -2860,6 +3066,8 @@ private:
     bool _leaderAnswersInDialog {false};
     /** See isDialogUnderWay. */
     bool _dialogUnderWay {false};
+    /** See setConversationHidesPointer. */
+    bool _conversationHidesPointer {false};
     /** The EnvAudio last rendered: an environment is loaded only when it changes. */
     std::optional<int> _envAudio;
     /** The room last rendered, so a room's sound is looked up only when the room changes. */
@@ -2902,16 +3110,21 @@ private:
         uint32_t actor {script::kObjectInvalid};
         uint32_t subject {script::kObjectInvalid};
         uint32_t param {0};
+        /** Runs once the window is dismissed. */
         std::function<void()> onClosed;
     };
 
     /** The window asked for this frame; it opens on the next. */
     std::optional<TutorialRequest> _tutorialPending;
+    /** What windows a later request in the same frame replaced held back; it goes ahead on the next frame. */
+    std::vector<std::function<void()>> _tutorialsReplaced;
     /** The window open, if any. */
     std::optional<TutorialRequest> _tutorial;
     int _tutorialPage {0};
     /** The open window paused play, and resumes it when dismissed. */
     bool _tutorialPausedGame {false};
+    /** The shown status summary paused the game. */
+    bool _statusSummaryPausedGame {false};
     /**
      * A script's message box or the datapad box paused play, which resumes
      * once no box holds the pause.
@@ -2944,6 +3157,8 @@ private:
 
     /** Whether the tutorial window is open and over the other message box, or that box is closed. */
     bool isTutorialPopupOver() const;
+    /** Play is on the screen, with no conversation under way and the game not over. */
+    bool actionKeysLive() const;
     /**
      * The other message box, about to be shown, goes over the tutorial window
      * unless it is shown already. A box it is showing gives way to it (see
@@ -2978,29 +3193,28 @@ private:
 
     // END Tutorial windows
     float _partyKilledAutoPauseDelay {0.0f};
-    /** Seconds left in which a requested autopause is deferred. */
+    /** Seconds left in which a sighted enemy's autopause is deferred. */
     float _autoPauseDelayWindow {0.0f};
     /** Seconds until the deferred autopause pauses; none is waiting at 0 or less. */
     float _deferredAutoPauseDelay {0.0f};
-    /** The reason of the deferred autopause. */
-    AutoPauseReason _deferredAutoPauseReason {AutoPauseReason::EnemySighted};
 
     /**
      * Pauses for \p reason over live play that is not paused already, or
-     * defers the pause while the delay window is open.
+     * defers a sighted enemy's pause while the delay window is open.
      *
      * @param reason the situation, already allowed by the autopause options
      */
     void autoPause(AutoPauseReason reason);
-    /** Uses up the autopause delay window: an autopause for \p reason follows after the deferral. */
-    void deferAutoPause(AutoPauseReason reason);
     /** Counts the deferred autopause down and pauses when it is due, or else counts the delay window down. */
-    void updateDeferredAutoPause(float frameTime);
+    void updateDeferredAutoPause(float dt);
 
     bool _enemySighted {false};
     float _enemySightingHold {0.0f};
     bool _mineSighted {false};
     float _mineSightingHold {0.0f};
+    /** An enemy, or a mine, came into view while play was paused, and is not yet sighted. */
+    bool _enemySightedInPause {false};
+    bool _mineSightedInPause {false};
 
     /** An object around the leader that can hold the target. */
     struct NearestObject {
@@ -3009,6 +3223,8 @@ private:
         bool hostile {false};
         /** Whether the leader sees it, once asked. */
         std::optional<bool> seen;
+        /** The square of its distance from the leader. */
+        float distance2 {0.0f};
     };
 
     /** How the leader's target came to be held this pass, which decides how it is presented. */
@@ -3022,13 +3238,6 @@ private:
 
     /** The objects around the leader that can hold the target, in bearing order. */
     std::vector<NearestObject> _nearestObjects;
-    /**
-     * A creature that goes down while it is the target stops holding it; its
-     * lootable remains stand in for a separate body and are a new candidate.
-     */
-    RuntimeObjectRef<Object> _passTarget;
-    bool _passTargetUp {false};
-    bool _passTargetGone {false};
     float _targetUnseenTime {0.0f};
     float _deadTargetHold {0.0f};
     float _targetMoveTime {0.0f};
@@ -3078,6 +3287,11 @@ private:
     std::optional<glm::ivec2> _mouseLookPointer;
     /** Where the system cursor is to be moved, until the driver takes it. */
     std::optional<glm::ivec2> _pointerWarp;
+    /**
+     * Where the pointer stood when the container screen opened, or before the
+     * mouse look the screen ended; it goes back there as the screen closes.
+     */
+    std::optional<glm::ivec2> _containerPointerReturn;
     bool _showImGui {false};
 
     static constexpr uint32_t kFirstRuntimeObjectId = 2; // ids 0 and 1 are reserved
@@ -3180,7 +3394,6 @@ private:
     std::vector<RuntimeObjectRef<Object>> _timeStopExclusions;
     uint64_t _timeStopMilliseconds {0};
     double _timeStopFraction {0.0};
-    std::optional<uint64_t> _worldClockSample;
     // The first fresh module after a new game or load starts the clock from
     // its IFO start fields.
     bool _clockStartPending {true};
@@ -3201,7 +3414,7 @@ private:
     void closeDialogGate();
     /** Conversations may speak once the wait has passed from now. */
     void openDialogGate();
-    /** Counts \p dt toward the wait unless the world is held, time is stopped or a movie plays. */
+    /** Counts the world's \p dt toward the wait unless time is stopped or a movie plays. */
     void advanceDialogGate(float dt);
 
     std::optional<SaveRequest> _pendingSave;
@@ -3209,6 +3422,29 @@ private:
     uint64_t _nextSaveRequestId {1};
     bool _saveInProgress {false};
     bool _transitionInProgress {false};
+    /** The frames of a load draw the loading picture alone. */
+    bool _loadPictureUp {false};
+
+    LoadFramePump _loadFramePump;
+    /** When the last frame of a load had been presented. */
+    std::chrono::steady_clock::time_point _lastLoadFrame;
+    std::chrono::steady_clock::time_point _lastLoadYield;
+    /** When render last began to draw. */
+    std::chrono::steady_clock::time_point _renderBegun;
+    /**
+     * The frames presented since the load began, the ones it presents itself
+     * and the main loop's between its steps, and the longest time from the
+     * end of one to the drawing of the next. Those that waited for the
+     * destination came before it began.
+     */
+    int _loadFrames {0};
+    std::chrono::steady_clock::duration _longestLoadGap {};
+    /** Counts a frame of the load, presented just now and begun at \p begun. */
+    void countLoadFrame(std::chrono::steady_clock::time_point begun);
+    /** Draws the loading screen, if it loaded. */
+    void renderLoadingPicture();
+    /** Shows a loading frame now, whether or not one is due. */
+    void presentLoadFrame();
     bool _atStableSavePoint {false};
     SaveOrchestrationSeams _saveSeams;
     graphics::Texture *_lastRenderedSceneOutput {nullptr};
@@ -3230,9 +3466,13 @@ private:
     std::vector<std::shared_ptr<Object>> _minigameObjects;
     MinigameInput _minigameInput;
     Journal _journal;
+    /** All, the first filter, until another is chosen. */
+    InventoryFilter _inventoryFilter {};
     MessageLog _messageLog;
     FloatingText _floatingText;
     VisualEffectPresenter _visualEffectPresenter;
+    /** Skills, the first view, until another is chosen. */
+    AbilitiesView _abilitiesView {};
     StatusSummaryAccumulator _statusSummary;
     DialogLocks _dialogLocks;
     std::set<int> _tutorialWindowsShown;
@@ -3457,13 +3697,14 @@ private:
     std::string _loadMusicResRef;
     /** The loading-screen music that is playing, or paused under a movie. */
     std::shared_ptr<audio::AudioSource> _loadMusic;
-    /** The coming module load follows transition movies, and plays no loading-screen music. */
-    bool _loadComesWithMovies {false};
     /** The sound of the last line barked, while it plays; every bark plays here. */
     std::shared_ptr<audio::AudioSource> _barkVoice;
 
-    /** Plays a barked line's sound in place of the one before, at \p position or where the listener is. */
-    void startBarkVoice(const std::string &sound, std::optional<glm::vec3> position);
+    /**
+     * Plays a barked line's sound in place of the one before, at \p position
+     * or where the listener is; returns it, or none when it could not be played.
+     */
+    std::shared_ptr<audio::AudioSource> startBarkVoice(const std::string &sound, std::optional<glm::vec3> position);
 
     // END Audio
 
@@ -3505,6 +3746,16 @@ private:
     bool openLevelUpScreen(bool forced, const std::shared_ptr<Creature> &member = nullptr);
     /** Return to \p underneath; a conversation that ended under the closing screen, or went with the session, is gone. */
     void returnToScreen(Screen underneath);
+    /** Opens the in-game menu at \p tab, a page it offers, without its opening script. */
+    void openInGameMenuPage(InGameMenuTab tab);
+
+    /**
+     * TSL: the main menu's character as the game in progress leaves it. The
+     * Sith Lord is the one the story has reached. The leader's looks are taken
+     * when the leader is the player's own character, or while the
+     * completed-game mark is above 2; otherwise the remembered looks stay.
+     */
+    MenuPresentation sessionMenuPresentation() const;
 
     void advanceWorldTime(double dt);
     void advanceTimeStopClock(double dt);
@@ -3675,7 +3926,76 @@ private:
     bool loadParty();
     /** Entering a module lets go of the left button and the alternate actions key. */
     void releaseInputOnModuleEntry();
-    void loadNextModule();
+
+    /**
+     * A scheduled transition taken up: the one request that may leave the
+     * module it was asked in and publish its destination. It holds the
+     * world's clocks from the frame it is taken up to the frame it ends,
+     * however it ends.
+     */
+    struct TransitionRequest {
+        /** The scheduling it answers; a later one supersedes it. */
+        uint64_t asked {0};
+        /**
+         * The session and the module it was asked in. The game owns the
+         * module: leaving it frees it, though the load it answers goes on.
+         */
+        uint64_t session {0};
+        std::weak_ptr<Module> source;
+        std::string module;
+        std::string entry;
+        std::unique_ptr<resource::IModulePreparation> preparation;
+        /** A frame has shown the loading picture while it waited. */
+        bool pictureShown {false};
+        /** Where a turret module entered by it returns to. */
+        std::string originModule;
+        glm::vec3 originPosition {0.0f};
+        float originFacing {0.0f};
+        bool haveOrigin {false};
+        bool wasLifecycleActive {false};
+    };
+    std::unique_ptr<TransitionRequest> _transition;
+    uint64_t _transitionsAsked {0};
+    /**
+     * Goes ahead with the scheduled transition from the tick: its movies
+     * first, then the module's OnClientLeave (which may redirect it), then
+     * beginTransition. Co-op: tickCoopClient calls it too.
+     * @return whether the transition waits for its movies or its destination
+     */
+    bool loadNextModule();
+    /**
+     * Takes up the scheduled transition and starts preparing its destination.
+     * @return whether the frame is given to waiting for it
+     */
+    bool beginTransition();
+    /**
+     * Asks the transition taken up for its destination and starts loading it
+     * once it is there, if the request is still the one the game stands by.
+     * @return whether the frame is given to waiting for it or to loading it
+     */
+    bool continueTransition();
+    /**
+     * Whether \p module is the current module, or neither is any. A module
+     * since let go is neither.
+     */
+    bool isCurrentModule(const std::weak_ptr<Module> &module) const;
+    /**
+     * Takes back the scheduling of a transition and empties the list of the
+     * movies it was scheduled with. Movies already queued play on, and a
+     * transition taken up is not touched.
+     */
+    void dropScheduledTransition();
+    /** Ends the transition taken up and starts the world's clocks afresh. */
+    void endTransition();
+    /** Ends a load between two of its steps whose frame could not be drawn. */
+    void failLoadBetweenSteps(const std::string &what);
+    /**
+     * Steps the load a scheduled transition began, in the frames the main
+     * loop gives it.
+     * @return whether the frame is given to it
+     */
+    bool continueLoad();
+    void enterScheduledMinigame(const TransitionRequest &request);
     /**
      * Pauses the world's sounds for the sound mode the game is in now, and
      * resumes them when it leaves it.
@@ -3683,7 +4003,11 @@ private:
     void applySoundMode();
     /** Resumes the sounds a sound mode paused. */
     void liftSoundMode();
-    /** Starts, or resumes, the loading-screen music, as a loading screen does when it is shown. */
+    /**
+     * A loading screen is shown: menu music stops, and unless a transition's
+     * movies are listed, the loading-screen music plays, carrying on if it
+     * already does.
+     */
     void startLoadMusic();
     /**
      * Gives up the loading-screen music to the background music when both
@@ -3696,6 +4020,12 @@ private:
     int _menuIdleSwitches {0};
     void switchMainMenuTheme();
     void fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds);
+    /**
+     * Holds everything but the sound for \p waitMilliseconds of real time,
+     * while the menu music fades over \p fadeMilliseconds; then stops it and
+     * forgets the track.
+     */
+    void waitOutMenuMusic(float fadeMilliseconds, float waitMilliseconds);
     void toggleInGameCameraType();
     void enterFreeLook();
     void exitFreeLook();
@@ -3719,7 +4049,7 @@ private:
     void setPartyVisible(bool visible);
 
     bool handleKeyDown(const input::KeyEvent &event);
-    /** Whether the event is a left button or Return press or release dropped while cooling down. */
+    /** Whether the event is a left button press or release dropped while cooling down. */
     bool isCoolingDown(const input::Event &event);
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);
@@ -3736,35 +4066,64 @@ private:
 
     // Updates
 
-    /** Start a movie; \p streamingMusic lets area music set to play through movies play on. */
-    bool startVideo(const std::string &name, bool streamingMusic = false);
-    bool playNextModuleTransitionMovie();
+    /**
+     * Add a movie whose file is found to the list, by its name in lower case,
+     * unless it is there.
+     * @return whether the movie's file is found
+     */
+    bool listMovie(const std::string &name, std::vector<std::string> &list);
+    /**
+     * Start a movie; \p streamingMusic lets area music set to play through
+     * movies play on, and \p skippable lets Escape or a click end it (co-op:
+     * the host's; CoopSession starts the host's movie on a guest).
+     */
+    bool startVideo(const std::string &name, bool streamingMusic = false, bool skippable = true);
     /** Record a movie as seen, which opens it in the main menu's movie list when the movie table names it. */
     void markMovieShown(const std::string &name);
-    /** Starts the next queued movie, else the next transition movie. */
+    /** Start the next queued movie that can play; whether one started. */
     bool playNextMovie();
-    void updateMovie(float dt);
-    void updatePassiveSelection(float frameTime);
-    void releaseTargetOnMove(float frameTime);
-    void selectPassTarget(TargetPass &pass, const Creature &leader, const Area &area, float frameTime);
-    bool holdsDeadTarget(const std::shared_ptr<Object> &target, float frameTime);
+    /**
+     * Unless a movie is playing, play the queued movies. During KotOR's evil
+     * ending its music starts over first, even when none of them can start.
+     */
+    void playQueuedMovies();
+    /** Run the movie playing for \p frameTime seconds of real time, and start the next once it ends. */
+    void updateMovie(float frameTime);
+    /** Take an event while a movie plays: Escape, not held, or a click ends a movie that may be skipped. */
+    bool handleMovieInput(const input::Event &event);
+    /** KotOR's evil ending music starts over. */
+    void playEndingMusic();
+    /**
+     * Hands the sound to the area on arrival: the area's music and ambient
+     * loop play as the player last had them, and the loading-screen music
+     * ends, unless TSL's background music carries it on.
+     * A swoop race with music of its own plays it over the area's.
+     */
+    void handAudioToArea();
+    void updateMusic(float frameTime);
+    void updatePassiveSelection(float dt);
+    void releaseTargetOnMove(float dt);
+    void selectPassTarget(TargetPass &pass, const Creature &leader, const Area &area, float dt);
+    bool holdsDeadTarget(const std::shared_ptr<Object> &target, float dt);
     void takeSightedTarget(TargetPass &pass, bool hostileCreature, bool hostileTrigger,
-                           const Creature &leader, const Area &area, float frameTime);
-    bool isTargetLost(TargetPass &pass, const Creature &leader, const Area &area, float frameTime);
+                           const Creature &leader, const Area &area, float dt);
+    bool isTargetLost(TargetPass &pass, const Creature &leader, const Area &area, float dt);
     std::shared_ptr<Object> pickTarget(const std::vector<size_t> &cone, bool hostileCreature,
                                        const Creature &leader, const Area &area);
     void presentPassTarget(const TargetPass &pass);
     std::vector<size_t> collectNearestObjects(const Creature &leader, const Area &area);
     bool isNearestObjectSeen(NearestObject &entry, const Creature &leader, const Area &area);
     bool isDownForSelection(const Creature &creature) const;
-    void updateMusic(float dt);
     void tick(float dt);
     // Whether the module simulation advances while this screen is shown.
     bool worldRunsOnScreen() const;
     void checkTickWait();
     void beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done);
     void updateCameraType();
-    void updateCamera(float dt);
+    /** An animated camera goes by \p worldDt, the world's time, and any other by the frame's \p dt. */
+    void updateCamera(float dt, float worldDt);
+    /** Places the listener of positional sounds by the camera in use. */
+    void updateListener();
     void registerCutsceneAuditCommand();
     /**
      * Renders the environment and ambient scale of the room the leader stands
@@ -3775,7 +4134,8 @@ private:
     /**
      * When the mouse begins turning the camera, remember where the pointer
      * stands; when it stops, put the pointer and the system cursor back there
-     * and move the mouse there once.
+     * and move the mouse there once, unless the container screen took that
+     * spot as it opened.
      */
     void updateMouseLookPointer();
     void updateSceneGraph(float dt);
@@ -3795,6 +4155,7 @@ private:
     /** Conversation depth of field: focus on the speaker, eased in and out (presentation only). */
     void updateConversationFocus();
     float _dofFrameTime {0.0f};
+    void setGUIProjection();
     void renderGUI();
     /** Apply the brightness's gamma to the finished frame; nothing at an exponent of 1. */
     void renderGamma();
@@ -3835,8 +4196,12 @@ private:
     void queuePazaakHelp(std::vector<std::vector<int>> groups, std::vector<PazaakHelpPlace> places = {});
     /** The tutorial introduces the side deck once a match, as it first opens. */
     void introducePazaakSideDeck();
-    /** Shows page \p page of the run's current group; false when the box cannot be shown. */
-    bool showPazaakHelpPage(const std::shared_ptr<PazaakHelp> &help, size_t page);
+    /**
+     * Shows page \p page of the run's current group, without the box's open
+     * sound when \p turned, a page of the same group turned to; false when
+     * the box cannot be shown.
+     */
+    bool showPazaakHelpPage(const std::shared_ptr<PazaakHelp> &help, size_t page, bool turned = false);
     /** Shows a set's or the match's result; false when it cannot be shown or its set has passed. */
     bool showPazaakResultBox(int strRef, std::function<void()> closed);
     /** A result box closed: the tutorial's help for the next set or the match's end, then either. */
@@ -3846,8 +4211,23 @@ private:
 
     void changeScreen(Screen screen);
 
-    /** Runs \p block behind the loading screen, showing the loading picture of the module named \p moduleName. */
+    /**
+     * Shows the loading picture of the module named \p moduleName, which the
+     * frames of the load then draw whatever the screen is. The screen and its
+     * sounds are left as they are.
+     */
+    void showLoadingPicture(const std::string &moduleName);
+    /** Readies the loading picture of the module named \p moduleName without showing a frame. */
+    void readyLoadingPicture(const std::string &moduleName);
+    /**
+     * Runs \p block behind the loading screen, showing the loading picture of
+     * the module named \p moduleName unless it is up already.
+     */
     void withLoadingScreen(const std::string &moduleName, const std::function<void()> &block);
+    /** Puts the loading screen up, as withLoadingScreen does before its block. */
+    void beginLoadingScreen(const std::string &moduleName);
+    /** Ends what the loading screen began, as withLoadingScreen does after its block. */
+    void endLoadingScreen();
 
     template <class T>
     std::unique_ptr<T> tryLoadGUI() {
@@ -3951,6 +4331,7 @@ private:
     void consoleInvulnerability(const ConsoleArgs &tokens);
     void consoleWhereAmI(const ConsoleArgs &tokens);
     void consoleExplain(const ConsoleArgs &tokens);
+    void consoleLogSeverity(const ConsoleArgs &tokens);
     void consoleWarp(const ConsoleArgs &tokens);
     void consoleCamera(const ConsoleArgs &tokens);
     void consoleCamPos(const ConsoleArgs &tokens);

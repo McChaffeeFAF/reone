@@ -748,7 +748,7 @@ EffectApplicationResult DamageEffect::onApply(Object &object, EffectInstance &in
     // except for the damage of its own poison.
     auto *creature = dyn_cast<Creature>(&object);
     if (creature) {
-        const bool ownPoison = creature->activePoisonEffectId() != kUnassignedEffectId &&
+        const bool ownPoison = creature->isPoisoned() &&
                                std::any_of(creature->effects().begin(), creature->effects().end(), [&](const auto &record) {
                                    return record.type() == EffectType::Poison && record.id == instance.id;
                                });
@@ -757,7 +757,7 @@ EffectApplicationResult DamageEffect::onApply(Object &object, EffectInstance &in
         }
     }
     object.setLastDamageAmounts(damageAmounts);
-    debug(str(boost::format("Damage taken: %s %d") % object.tag() % amount));
+    debug(LogChannel::GameCombat, "Damage taken: %s %d", object.tag(), amount);
     if (application->preResolved && !application->suppressDamageShields) {
         auto attacker = std::dynamic_pointer_cast<Creature>(instance.boundCreator());
         if (creature && attacker) {

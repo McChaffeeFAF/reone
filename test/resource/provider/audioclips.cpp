@@ -22,17 +22,25 @@
  * this precedence belongs to the streaming subsystem rather than to a bucket.
  */
 
+#include <chrono>
+#include <thread>
+
 #include <gtest/gtest.h>
 
 #include "reone/audio/clip.h"
 #include "reone/resource/format/erfwriter.h"
 #include "reone/resource/provider/audioclips.h"
 #include "reone/resource/resources.h"
+#include "reone/system/jobs.h"
 #include "reone/system/stream/memoryoutput.h"
 #include "reone/system/stringbuilder.h"
 
+#include "../../fixtures/archive.h"
+#include "../../fixtures/system.h"
+
 using namespace reone;
 using namespace reone::resource;
+using namespace reone::test;
 
 namespace {
 
@@ -89,7 +97,7 @@ TEST(AudioClips, resolves_a_streamed_asset_from_the_streaming_location_first) {
 
     ASSERT_TRUE(static_cast<bool>(clip));
     ASSERT_EQ(1, clip->getFrameCount());
-    EXPECT_EQ(kStreamRate, clip->getFrame(0).sampleRate);
+    EXPECT_EQ(kStreamRate, clip->getFrame(0).format.sampleRate);
 }
 
 TEST(AudioClips, falls_back_to_ordinary_resources_for_anything_not_streamed) {
@@ -101,7 +109,7 @@ TEST(AudioClips, falls_back_to_ordinary_resources_for_anything_not_streamed) {
     auto clip = clips.get("sfx");
 
     ASSERT_TRUE(static_cast<bool>(clip));
-    EXPECT_EQ(kOrdinaryRate, clip->getFrame(0).sampleRate);
+    EXPECT_EQ(kOrdinaryRate, clip->getFrame(0).format.sampleRate);
 }
 
 TEST(AudioClips, reports_a_clip_that_neither_location_holds) {
@@ -111,4 +119,352 @@ TEST(AudioClips, reports_a_clip_that_neither_location_holds) {
     AudioClips clips(ordinary, streams);
 
     EXPECT_FALSE(static_cast<bool>(clips.get("missing")));
+}
+
+namespace {
+
+/// Writes an archive of one resource into the directory and gives its path.
+std::filesystem::path writeStreamArchive(const TmpDir &dir, const std::string &resRef, ResType type, const ByteBuffer &data) {
+    auto path = dir.path / "stream.erf";
+    writeErf(path, ErfWriter::FileType::ERF, {{resRef, type, std::string(data.begin(), data.end())}});
+    return path;
+}
+
+/// Cuts the end off an archive: its last resource can no longer be read.
+void cutShort(const std::filesystem::path &path) {
+    std::filesystem::resize_file(path, std::filesystem::file_size(path) - 4);
+}
+
+} // namespace
+
+TEST(AudioClips, does_not_play_the_ordinary_copy_of_a_streamed_clip_that_cannot_be_read) {
+    // The streaming location is the authority for what it holds. A streamed
+    // copy that is there and cannot be read is a clip that cannot be played,
+    // not one to be looked for among the ordinary sources.
+    TmpDir dir("reone_test_audio_clips_unreadable_wav");
+    auto archive = writeStreamArchive(dir, "vo", ResType::Wav, wavBytes(kStreamRate));
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("vo", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    streams.addERF(archive, ResourceOwner::Global);
+    cutShort(archive);
+
+    AudioClips clips(ordinary, streams);
+
+    EXPECT_FALSE(static_cast<bool>(clips.get("vo")));
+}
+
+TEST(AudioClips, does_not_play_an_ordinary_copy_in_the_other_format_either) {
+    TmpDir dir("reone_test_audio_clips_unreadable_mp3");
+    auto archive = writeStreamArchive(dir, "vo", ResType::Mp3, wavBytes(kStreamRate));
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("vo", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    streams.addERF(archive, ResourceOwner::Global);
+    cutShort(archive);
+
+    AudioClips clips(ordinary, streams);
+
+    EXPECT_FALSE(static_cast<bool>(clips.get("vo")));
+}
+
+TEST(AudioClips, plays_the_streamed_copy_in_the_other_format_when_one_cannot_be_read) {
+    // MP3 and WAV are two formats of one clip: the WAV is still tried when
+    // the MP3 gives no clip, within the streaming location.
+    TmpDir dir("reone_test_audio_clips_unreadable_mp3_streamed_wav");
+    auto archive = writeStreamArchive(dir, "vo", ResType::Mp3, wavBytes(kOrdinaryRate));
+    Resources ordinary;
+    Resources streams;
+    streams.addERF(archive, ResourceOwner::Global);
+    streams.addMemERF(erfWith("vo", ResType::Wav, wavBytes(kStreamRate)), ResourceOwner::Global);
+    cutShort(archive);
+
+    AudioClips clips(ordinary, streams);
+    auto clip = clips.get("vo");
+
+    ASSERT_TRUE(static_cast<bool>(clip));
+    EXPECT_EQ(kStreamRate, clip->getFrame(0).format.sampleRate);
+}
+
+TEST(AudioClips, still_falls_back_to_ordinary_resources_when_the_ordinary_copy_is_what_cannot_be_read) {
+    // Nothing streamed: the ordinary MP3 cannot be read, and the ordinary
+    // WAV is the clip's other format.
+    TmpDir dir("reone_test_audio_clips_unreadable_ordinary_mp3");
+    auto archive = writeStreamArchive(dir, "sfx", ResType::Mp3, wavBytes(kStreamRate));
+    Resources ordinary;
+    Resources streams;
+    ordinary.addERF(archive, ResourceOwner::Global);
+    ordinary.addMemERF(erfWith("sfx", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    cutShort(archive);
+
+    AudioClips clips(ordinary, streams);
+    auto clip = clips.get("sfx");
+
+    ASSERT_TRUE(static_cast<bool>(clip));
+    EXPECT_EQ(kOrdinaryRate, clip->getFrame(0).format.sampleRate);
+}
+
+namespace {
+
+/// Bytes with no MP3 frame in them: an MP3 that decodes to nothing.
+ByteBuffer undecodableMp3() {
+    return ByteBuffer(64, '\x55');
+}
+
+} // namespace
+
+TEST(AudioClips, plays_the_wav_when_the_mp3_does_not_decode) {
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("sfx", ResType::Mp3, undecodableMp3()), ResourceOwner::Global);
+    ordinary.addMemERF(erfWith("sfx", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+
+    AudioClips clips(ordinary, streams);
+    auto clip = clips.get("sfx");
+
+    ASSERT_TRUE(static_cast<bool>(clip));
+    ASSERT_EQ(1, clip->getFrameCount());
+    EXPECT_EQ(kOrdinaryRate, clip->getFrame(0).format.sampleRate);
+}
+
+TEST(AudioClips, does_not_play_the_ordinary_copy_of_a_streamed_mp3_that_does_not_decode) {
+    // A streamed MP3 that decodes to nothing has failed to give the clip,
+    // as one that cannot be read has.
+    Resources ordinary;
+    Resources streams;
+    streams.addMemERF(erfWith("vo", ResType::Mp3, undecodableMp3()), ResourceOwner::Global);
+    ordinary.addMemERF(erfWith("vo", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+
+    AudioClips clips(ordinary, streams);
+
+    EXPECT_FALSE(static_cast<bool>(clips.get("vo")));
+}
+
+namespace {
+
+/// Polls a requested clip as the playing thread would until its decoding ends.
+std::shared_ptr<audio::AudioClip> pollUntilEnded(audio::IPendingClip &pending) {
+    for (int i = 0; i < 5000; ++i) {
+        if (auto clip = pending.poll()) {
+            return *clip;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ADD_FAILURE() << "decoding did not end";
+    return nullptr;
+}
+
+/// Workers with no room left for a clip: the one worker is held, and the one place at the clip's priority is taken.
+struct NoRoom {
+    test::Gate started;
+    test::Gate release;
+    JobService jobs;
+    std::shared_ptr<JobOf<void>> held;
+    std::shared_ptr<JobOf<void>> queued;
+
+    NoRoom() :
+        jobs([]() {
+            JobServiceOptions options;
+            options.workers = 1;
+            options.maxPending = {1, 1, 1};
+            return options;
+        }()) {
+        held = submitJob(jobs, {}, [this](const JobContext &) {
+            started.open();
+            release.wait();
+        });
+        started.wait();
+        JobRequest demand;
+        demand.priority = JobPriority::Demand;
+        queued = submitJob(jobs, demand, [](const JobContext &) {});
+    }
+
+    ~NoRoom() {
+        release.open();
+    }
+};
+
+JobServiceOptions oneWorker() {
+    JobServiceOptions options;
+    options.workers = 1;
+    return options;
+}
+
+} // namespace
+
+TEST(AudioClips, decodes_a_requested_clip_on_a_worker_going_on_to_the_wav_when_the_mp3_does_not_decode) {
+    JobService jobs(oneWorker());
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("mus", ResType::Mp3, undecodableMp3()), ResourceOwner::Global);
+    ordinary.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    MockClock clock;
+    AudioClips clips(ordinary, streams, &jobs, &clock);
+
+    auto clip = pollUntilEnded(*clips.request("mus"));
+
+    ASSERT_TRUE(static_cast<bool>(clip));
+    ASSERT_EQ(1, clip->getFrameCount());
+    EXPECT_EQ(kOrdinaryRate, clip->getFrame(0).format.sampleRate);
+}
+
+TEST(AudioClips, knows_a_requested_clip_is_missing_at_once) {
+    JobService jobs(oneWorker());
+    Resources ordinary;
+    Resources streams;
+    MockClock clock;
+    AudioClips clips(ordinary, streams, &jobs, &clock);
+
+    auto clip = clips.request("mus")->poll();
+
+    ASSERT_TRUE(clip.has_value());
+    EXPECT_FALSE(static_cast<bool>(*clip));
+}
+
+TEST(AudioClips, does_not_keep_a_requested_clip_whose_sources_changed_while_it_was_decoded) {
+    JobService jobs(oneWorker());
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    MockClock clock;
+    AudioClips clips(ordinary, streams, &jobs, &clock);
+
+    auto pending = clips.request("mus");
+    streams.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kStreamRate)), ResourceOwner::Global);
+    auto clip = pollUntilEnded(*pending);
+
+    // What was asked for still plays; the cache holds only what is current.
+    ASSERT_TRUE(static_cast<bool>(clip));
+    EXPECT_EQ(kOrdinaryRate, clip->getFrame(0).format.sampleRate);
+    EXPECT_EQ(kStreamRate, clips.get("mus")->getFrame(0).format.sampleRate);
+}
+
+TEST(AudioClips, falls_back_for_a_requested_clip_in_the_sources_it_was_asked_of) {
+    JobService jobs(oneWorker());
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    streams.addMemERF(erfWith("mus", ResType::Mp3, undecodableMp3()), ResourceOwner::Global);
+    streams.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kStreamRate)), ResourceOwner::Global);
+    MockClock clock;
+    AudioClips clips(ordinary, streams, &jobs, &clock);
+
+    auto pending = clips.request("mus");
+    streams.clear();
+    auto clip = pollUntilEnded(*pending);
+
+    // The streamed WAV it would have fallen back to when asked for, not
+    // silence, and the ordinary one for whoever asks now.
+    ASSERT_TRUE(static_cast<bool>(clip));
+    EXPECT_EQ(kStreamRate, clip->getFrame(0).format.sampleRate);
+    EXPECT_EQ(kOrdinaryRate, clips.get("mus")->getFrame(0).format.sampleRate);
+}
+
+TEST(AudioClips, hands_a_requested_clip_over_again_once_the_workers_have_room_for_it) {
+    NoRoom workers;
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    MockClock clock;
+    AudioClips clips(ordinary, streams, &workers.jobs, &clock);
+
+    // While there is no room the clip waits, and is not handed over again.
+    auto pending = clips.request("mus");
+    for (int i = 0; i < 1000; ++i) {
+        ASSERT_FALSE(pending->poll().has_value());
+    }
+    EXPECT_EQ(1u, workers.jobs.stats().refused);
+
+    // Room at its priority, with the worker still held: it is taken, and
+    // from then on no time spent waiting for the worker gives it up.
+    clock.now = 4000000;
+    workers.jobs.cancel(workers.queued);
+    EXPECT_FALSE(pending->poll().has_value());
+    EXPECT_EQ(1u, workers.jobs.stats().refused);
+    EXPECT_EQ(1, workers.jobs.stats().pending[static_cast<int>(JobPriority::Demand)]);
+    clock.now = 60000000;
+    EXPECT_FALSE(pending->poll().has_value());
+    workers.release.open();
+    auto clip = pollUntilEnded(*pending);
+
+    ASSERT_TRUE(static_cast<bool>(clip));
+    EXPECT_EQ(kOrdinaryRate, clip->getFrame(0).format.sampleRate);
+}
+
+TEST(AudioClips, gives_up_a_requested_clip_the_workers_have_had_no_room_for_by_the_clock_however_often_it_is_polled) {
+    NoRoom workers;
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    MockClock clock;
+    clock.now = 1000000;
+    AudioClips clips(ordinary, streams, &workers.jobs, &clock);
+
+    // Turned away at one second. Any number of polls short of five seconds
+    // later leaves it waiting; one poll at five seconds gives it up.
+    auto pending = clips.request("mus");
+    for (int i = 0; i < 1000; ++i) {
+        ASSERT_FALSE(pending->poll().has_value());
+    }
+    clock.now = 5999999;
+    ASSERT_FALSE(pending->poll().has_value());
+    clock.now = 6000000;
+    auto clip = pending->poll();
+
+    ASSERT_TRUE(clip.has_value());
+    EXPECT_FALSE(static_cast<bool>(*clip));
+    EXPECT_EQ(1u, workers.jobs.stats().refused);
+    // Nothing is kept of it: whoever asks without workers still gets it.
+    EXPECT_TRUE(static_cast<bool>(clips.get("mus")));
+}
+
+TEST(AudioClips, gives_up_a_requested_clip_that_waits_for_room_at_once_when_the_workers_shut_down) {
+    NoRoom workers;
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    MockClock clock;
+    AudioClips clips(ordinary, streams, &workers.jobs, &clock);
+
+    auto pending = clips.request("mus");
+    ASSERT_FALSE(pending->poll().has_value());
+    workers.release.open();
+    workers.jobs.shutdown();
+    auto clip = pending->poll();
+
+    ASSERT_TRUE(clip.has_value());
+    EXPECT_FALSE(static_cast<bool>(*clip));
+    EXPECT_EQ(1u, workers.jobs.stats().refused);
+}
+
+TEST(AudioClips, decodes_a_requested_clip_where_it_is_asked_for_without_workers) {
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    AudioClips clips(ordinary, streams);
+
+    auto clip = clips.request("mus")->poll();
+
+    ASSERT_TRUE(clip.has_value());
+    ASSERT_TRUE(static_cast<bool>(*clip));
+    EXPECT_EQ(kOrdinaryRate, (*clip)->getFrame(0).format.sampleRate);
+}
+
+TEST(AudioClips, gives_up_a_requested_clip_at_once_when_the_workers_have_shut_down_and_does_not_keep_that) {
+    JobService jobs(oneWorker());
+    jobs.shutdown();
+    Resources ordinary;
+    Resources streams;
+    ordinary.addMemERF(erfWith("mus", ResType::Wav, wavBytes(kOrdinaryRate)), ResourceOwner::Global);
+    MockClock clock;
+    AudioClips clips(ordinary, streams, &jobs, &clock);
+
+    auto pending = clips.request("mus");
+    auto clip = pending->poll();
+
+    ASSERT_TRUE(clip.has_value());
+    EXPECT_FALSE(static_cast<bool>(*clip));
+    EXPECT_EQ(1u, jobs.stats().refused);
+    // Whoever asks without workers still gets it.
+    EXPECT_TRUE(static_cast<bool>(clips.get("mus")));
 }

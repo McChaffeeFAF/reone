@@ -64,18 +64,32 @@ public:
         _actionBar(game, services),
         _areaTransition(nullptr) {
         _resRef = guiResRef("mipc28x6");
+        _layout.resRef = _resRef;
     }
 
+    /** Picks the layout for the screen (chooseLayout) and loads it. */
+    void init() override;
     bool handle(const input::Event &event) override;
     /**
-     * Whether a HUD control that takes clicks lies under the screen point, so
-     * that the HUD, not the world behind it, holds the pointer there. Never
-     * while the mouse turns the camera, which hides the pointer.
+     * Whether a HUD control that takes clicks, or an action slot's frame
+     * around its icon and arrows, lies under the screen point, so that the
+     * HUD, not the world behind it, holds the pointer there; not
+     * where one of the target menu's controls, drawn over them, lies
+     * (SelectionOverlay::controlAt), unless the pause indicator's control
+     * does. Never while the mouse turns the camera, which hides the pointer.
      */
     bool holdsPointer(int x, int y) const;
+    /**
+     * The part of the target menu at the screen point, unless the HUD holds
+     * the pointer there (holdsPointer); none while the mouse turns the
+     * camera.
+     */
+    TargetMenuPart targetMenuPartAt(int x, int y) const;
     void update(float dt) override;
     void render() override;
     void renderModal();
+    /** Leave the hovered control, and the action slot the pointer is on. */
+    void clearSelection() override;
 
     /**
      * A minigame shows play's pause indicator, centred on the screen, and none
@@ -84,7 +98,10 @@ public:
      */
     void updateMinigamePause(float dt) { updatePausePanel(dt); }
     void renderMinigamePause();
-    /** Click the pause, solo and stealth toggles like checkboxes; an action slot sounds its own outcome. */
+    /**
+     * Click the pause, solo and stealth toggles and TSL's weapon swap like
+     * checkboxes; an action slot sounds its own outcome.
+     */
     void onClick(const std::string &control) override;
 
     BarkBubble &barkBubble() const { return *_barkBubble; }
@@ -97,6 +114,8 @@ public:
      * its flash.
      */
     void flashStatus(StatusSummaryCategory category);
+    /** Play's screen goes away: a pending status summary's wait starts again once it is back. */
+    void restartStatusSummaryWait();
     /**
      * Present a combat-mode line. Idle and status lines stay until replaced;
      * any other line fades out, after which the idle line returns. A fading
@@ -119,8 +138,20 @@ public:
         return true;
     }
     void resetStatusSummaryPresentation();
+    /** Whether the status summary shows. */
+    bool isStatusSummaryShown() const;
     /** End the action bar's choice of a party member to use an item on. */
     void cancelPartyItemTarget() { _actionBar.cancelPartyItemTarget(); }
+    /**
+     * A target column's key: takes the entry column \p column shows, or with
+     * the alternate actions key held steps it to its next entry.
+     */
+    void pressTargetActionKey(int column);
+    /**
+     * A personal bar's key: takes the entry bar \p bar shows, or with the
+     * alternate actions key held steps it to its next entry.
+     */
+    void pressPersonalActionKey(int bar);
 
     /** Exposes representative HUD state for the scripted gallery fixture. */
     void showCapturePresentation(bool combat);
@@ -255,6 +286,15 @@ private:
     int _pauseLayoutPlace {0};
     int pausePlace() const;
 
+    /** A layout of the HUD and the screen size it is made for. */
+    struct Layout {
+        std::string resRef;
+        glm::ivec2 size {800, 600};
+    };
+
+    /** The layout loaded, picked for the screen as the game picks it as the HUD loads (init). */
+    Layout _layout;
+
     SelectionOverlay _select;
     ActionBar _actionBar;
     std::unique_ptr<BarkBubble> _barkBubble;
@@ -262,15 +302,32 @@ private:
     std::unique_ptr<AreaTransition> _areaTransition;
     /** The flash of each status row's indicator on the main interface. */
     std::array<StatusSummaryIndicator, kStatusSummaryCategoryCount> _statusFlashes;
+    /** The time left before a pending status summary comes; zero while it is not counting. */
+    float _statusSummaryWait {0.0f};
+    /** The last frame took a quarter second or more. */
+    bool _statusSummaryLongFrame {false};
     /** The time the shown combat-mode line lasts and the time it has left; zero for a line that stays. */
     float _combatMessageDuration {0.0f};
     float _combatMessageRemaining {0.0f};
     /** The line last shown on the combat line. */
     int _combatMessageStrref {0};
+    /** Whether each portrait's vitality bar was last shown poisoned. */
+    std::array<std::optional<bool>, 3> _portraitPoisoned;
     bool _capturePresentation {false};
     bool _captureCombatPresentation {false};
     bool _captureTransitionPresentation {false};
 
+    /**
+     * KotOR's HUD made for the screen's size, as the game picks it, or the
+     * 800x600 one; TSL's one HUD.
+     */
+    Layout chooseLayout() const;
+    /**
+     * Moves the controls of a layout made for a larger screen onto the
+     * 800x600 canvas the HUD is scaled from, each where the 800x600 layout
+     * places its own, and lays the HUD out again.
+     */
+    void placeOnCanvas();
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
     /** The main-interface indicator of a status row; the net shift and the influence and Force rows have none. */
@@ -283,6 +340,13 @@ private:
     void presentAlignmentShift(const StatusSummaryBatch &batch);
     /** A summary plays the level-up chime and the new and completed quest notices it holds. */
     void playSummarySounds(const StatusSummaryBatch &batch);
+    /**
+     * Whether a pending status summary, or with the summary off its flashes
+     * and sounds, comes this frame: once play has been ready for it a
+     * quarter second (Game::statusSummaryMayCome), the wait starting again
+     * whenever it is not and holding while the world is paused.
+     */
+    bool statusSummaryDue(float dt);
 
     void bindControls() {
         _controls.BTN_ABI = findControl<gui::Button>("BTN_ABI");
@@ -401,6 +465,8 @@ private:
     void loadNoticeBox();
 
     void toggleCombat(bool enabled);
+    /** Clear All: the leader leaves combat mode and drops its actions, and the action bar its rejection. */
+    void clearAllActions();
     /** Fade the shown timed combat-mode line, then bring back the idle line. */
     void updateCombatMessage(float dt);
 public:

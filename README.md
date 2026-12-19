@@ -50,6 +50,8 @@ Developer resources:
 - [Project Architecture](doc/project-architecture.md)
 - [Code Style](doc/code-style.md)
 - [Testing](doc/testing.md)
+- [Logging](doc/logging.md)
+- [Profiling](doc/profiling.md)
 - [Tooling](doc/tooling.md)
 - [Learning Resources](doc/learning-resources.md)
 

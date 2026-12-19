@@ -20,8 +20,11 @@
 #include <array>
 #include <utility>
 
+#include "reone/game/d20/class.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/sounds.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/portrait.h"
@@ -70,6 +73,10 @@ static constexpr int kTSLStrRefUnableToLeaveParty = 108425;
 static constexpr float kUnselectablePortraitAlpha = 0.25f;
 
 static constexpr int kStrRefAvailableSlots = 1564;
+/** The caption before a companion's level. */
+static constexpr int kStrRefLevel = 32154;
+/** At or below this good/evil, KotOR shows a companion's dark picture where there is one. */
+static constexpr int kDarkPictureGoodEvil = 49;
 
 static glm::vec3 g_kotorColorOn = {0.984314f, 1.0f, 0};
 // KotOR's layout specifies no in-party colour. It uses green for an active
@@ -79,7 +86,6 @@ static glm::vec3 g_kotorColorAdded = {0, 0.831373f, 0.090196f};
 // or the layout's border colour for a companion in the party, dimmed by this
 // much unless the slot is the chosen one.
 static constexpr float kTSLUnchosenFrameBrightness = 0.67f;
-static constexpr int kStrRefLevel = 32154;
 
 // K1 companions on K2's ring (p3_menus.md): each takes the seat K2 gives its
 // nearest counterpart. G0-T0's seat and the two seats K2 shares
@@ -112,17 +118,6 @@ void PartySelection::onGUILoaded() {
 
     bindControls();
 
-    if (isTSL()) {
-        // LBL_BAR1 and LBL_BAR2 are not a section-title strip here: they are
-        // authored twenty pixels apart with the available-slot count centred
-        // between them. Collapsing them the way the in-game menus do strands
-        // the count below the strip, so the bars keep their authored places.
-        // Inside the in-game menu the host draws the title; the stand-alone
-        // screen (ShowPartySelectionGUI) keeps its own.
-        if (_hosted) {
-            useK2ShellTitle(_controls.LBL_TITLE);
-        }
-    }
     _acceptTextColor = _controls.BTN_ACCEPT->text().color;
 
     for (int i = 0; i < npcCount(); ++i) {
@@ -151,6 +146,7 @@ void PartySelection::bindEventHandlers() {
         releaseMaterialized();
         _game.openInGame();
         runExitScript(false);
+        endScriptOpened();
     });
     for (int slot = 0; slot < slotCount(); ++slot) {
         if (auto button = slotButton(slot)) {
@@ -162,6 +158,16 @@ void PartySelection::bindEventHandlers() {
             });
         }
     }
+
+    // Pointing at a portrait or a button gives it no keyboard: the keyboard
+    // stays on the portrait last chosen, which pressing the button on a
+    // portrait, or the keyboard coming onto one, chooses (see handle).
+    for (int npc = 0; npc < npcCount(); ++npc) {
+        getNpcButton(npc).setTakesKeyboardOnHover(false);
+    }
+    for (const auto &button : {_controls.BTN_ACCEPT, _controls.BTN_BACK, _controls.BTN_DONE}) {
+        button->setTakesKeyboardOnHover(false);
+    }
 }
 
 void PartySelection::prepare(const PartySelectionContext &ctx) {
@@ -172,18 +178,12 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     _gui->setEventListener(*this);
     bindEventHandlers();
     _game.requestTutorialWindow(kPartySelectionTutorial);
-    if (isTSL() && _controls.LBL_TITLE) {
-        // The hosted and stand-alone screens share one GUI instance: each
-        // sets the title its own way when it opens.
-        _controls.LBL_TITLE->setVisible(!_hosted);
-    }
 
     _context = ctx;
     // Disabled, Back is also passed over by Escape (activateCancel).
     _controls.BTN_BACK->setDisabled(!ctx.allowCancel);
     _availableCount = kMaxFollowerCount;
     _selectedNpc = -1;
-    _controls.BTN_ACCEPT->setTextColor(_acceptTextColor);
 
     for (int i = 0; i < kMaxNpcCount; ++i) {
         _added[i] = false;
@@ -235,15 +235,16 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         const bool existed = static_cast<bool>(party.getAvailableMember(i));
         auto member = party.getAvailableMember(i, true);
         _materialized[i] = !existed && member;
+        // An empty slot can be pressed too: it chooses no one, and a double
+        // click says no companion can join from it.
+        BTN_NPC.setDisabled(false);
         if (member) {
-            BTN_NPC.setDisabled(false);
             BTN_NPC.setVisible(true);
             // TSL shows the portrait for the companion's good/evil.
             LBL_CHAR.setBorderFill(_game.isTSL() ? member->portraitResRefForGoodEvil() : member->basePortraitResRef());
             LBL_CHAR.setBorderAlpha(party.isRosterSelectable({RosterKind::Npc, i}) ? 1.0f : kUnselectablePortraitAlpha);
             LBL_NA.setVisible(false);
         } else {
-            BTN_NPC.setDisabled(true);
             BTN_NPC.setVisible(true);
             LBL_CHAR.setBorderFill(std::shared_ptr<Texture>(nullptr));
             LBL_CHAR.setBorderAlpha(1.0f);
@@ -269,21 +270,22 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         }
     }
     refreshAvailableCount();
-
+    // Ours: a K2 layout opens on the first available member, in ring order,
+    // with its model and name shown (chooseNpc, as a click on it would).
     if (isTSL()) {
-        // K2 opens on the first available member, in ring order, with its
-        // model and name shown; with nobody available the panel is empty.
         for (int slot = 0; slot < slotCount(); ++slot) {
             int npc = npcOfSlot(slot);
             if (npc >= 0 && party.isMemberAvailable(npc)) {
-                _selectedNpc = npc;
+                chooseNpc(npc);
                 break;
             }
         }
-        refreshNpcButtons();
-        if (_selectedNpc >= 0) {
-            refreshAcceptButton();
-        }
+    }
+    // Otherwise the screen opens with no companion chosen: no details
+    // (upstream), and in a K2 layout an empty panel.
+    if (_selectedNpc == -1) {
+        showMemberDetails(std::nullopt);
+        refreshAcceptButton();
         refreshPreview();
     }
 }
@@ -454,6 +456,7 @@ void PartySelection::onDoneButtonClick() {
     releaseMaterialized();
     _game.openInGame();
     runExitScript(true);
+    endScriptOpened();
 }
 
 std::optional<int> PartySelection::partyLockStrRef() const {
@@ -533,10 +536,21 @@ void PartySelection::refreshAvailableCount() {
 }
 
 void PartySelection::refreshAcceptButton() {
-    std::string text(_services.resource.strings.getText(_added[_selectedNpc] ? g_strRefRemove : g_strRefAdd));
+    const bool chosen = _selectedNpc != -1;
+    const bool remove = chosen && _added[_selectedNpc];
+    std::string text(_services.resource.strings.getText(remove ? g_strRefRemove : g_strRefAdd));
     _controls.BTN_ACCEPT->setTextMessage(text);
-    // The caption is greyed for a companion that cannot be changed.
-    _controls.BTN_ACCEPT->setTextColor(companionLockStrRef(_selectedNpc) ? _disabledColor : _acceptTextColor);
+    // The caption is greyed when it would add with no place left, and in TSL
+    // while the party cannot change; a companion that has to stay or cannot
+    // join is refused by a click instead. Its text and frame grey together.
+    const bool disabled = (!remove && _availableCount <= 0) || partyLockStrRef().has_value();
+    if (_game.isTSL()) {
+        _controls.BTN_ACCEPT->setTextColor(disabled ? kTSLColorNewGreen : _acceptTextColor);
+        _controls.BTN_ACCEPT->setBorderColor(disabled ? kTSLColorDisabledText : kTSLColorNewGreen);
+    } else {
+        _controls.BTN_ACCEPT->setTextColor(disabled ? kK1ColorDisabledText : _acceptTextColor);
+        _controls.BTN_ACCEPT->setBorderColor(disabled ? kK1ColorDisabledIcon : kK1ColorEnabledIcon);
+    }
 }
 
 void PartySelection::removeNpc(int npc) {
@@ -558,15 +572,195 @@ void PartySelection::runExitScript(bool accepted) {
     _game.scriptRunner().run(_context.exitScript);
 }
 
+// A selection a script opened lifts the player's pause as it closes, and
+// closes with the sound of the party accepted.
+void PartySelection::endScriptOpened() {
+    if (!_context.openedByScript) {
+        return;
+    }
+    if (_game.isPausedAtFrameEnd()) {
+        _game.setPaused(false, PauseReason::Player);
+    }
+    _services.game.guiSounds.play(_services.game.guiSounds.getPanelRemoved());
+}
+
+// A portrait adds or takes out its companion on a double click, or on Return;
+// a single click only chooses it.
 void PartySelection::onNpcButtonClick(int npc) {
     if (!isSupportedNpc(npc)) {
         return;
     }
+    chooseNpc(npc);
+    if (isSingleClick()) {
+        return;
+    }
+    // An empty slot's click is refused as the party's is, or as one that
+    // cannot join.
+    if (_selectedNpc == -1) {
+        const int strRef = partyLockStrRef().value_or(kStrRefUnableToJoinParty);
+        _game.showMessagePopup(_services.resource.strings.getText(strRef));
+        return;
+    }
+    onAcceptButtonClick();
+}
 
-    _selectedNpc = npc;
+// A single click on a portrait makes no sound.
+void PartySelection::onClick(const std::string &control) {
+    if (isSingleClick()) {
+        for (int npc = 0; npc < npcCount(); ++npc) {
+            if (getNpcButton(npc).tag() == control) {
+                return;
+            }
+        }
+    }
+    GameGUI::onClick(control);
+}
+
+// A release keeps its count of clicks while it is handled, for the click it
+// gives. As in the games, the primary button pressed on a portrait chooses
+// it and gives it the keyboard, and the keyboard coming onto one chooses it;
+// the pointer passing over portraits on its way to Add or Remove chooses
+// none of them, and Return then still acts on the one chosen.
+bool PartySelection::handle(const input::Event &event) {
+    switch (event.type) {
+    case input::EventType::MouseButtonUp: {
+        _releaseClicks = event.button.clicks;
+        const bool handled = GameGUI::handle(event);
+        _releaseClicks = 0;
+        return handled;
+    }
+    case input::EventType::MouseButtonDown: {
+        const auto pointed = event.button.button == input::MouseButton::Left ? pointedNpc() : std::nullopt;
+        const bool handled = GameGUI::handle(event);
+        if (pointed) {
+            _gui->selectActiveControl(getNpcButton(*pointed));
+            chooseNpc(*pointed);
+        }
+        return handled;
+    }
+    case input::EventType::Navigate: {
+        // Ours: the gamepad's focus coming onto a portrait chooses it, as the
+        // keyboard's does (pad focus is the GUI's hovered selection, which
+        // need not take the keyboard). Pad Accept is then Return: it adds or
+        // takes out the chosen companion through onNpcButtonClick.
+        auto focusedNpc = [this]() -> std::optional<int> {
+            const auto hovered = _gui->hoveredControl();
+            if (!hovered) {
+                return std::nullopt;
+            }
+            for (int npc = 0; npc < npcCount(); ++npc) {
+                if (&hovered->get() == &getNpcButton(npc)) {
+                    return npc;
+                }
+            }
+            return std::nullopt;
+        };
+        const auto before = focusedNpc();
+        const bool handled = GameGUI::handle(event);
+        if (event.navigate.action != input::NavigateAction::Accept) {
+            if (const auto after = focusedNpc(); after && after != before) {
+                chooseNpc(*after);
+            }
+        }
+        return handled;
+    }
+    case input::EventType::KeyDown: {
+        const auto before = keyboardNpc();
+        const bool handled = GameGUI::handle(event);
+        if (const auto after = keyboardNpc(); after && after != before) {
+            chooseNpc(*after);
+        }
+        return handled;
+    }
+    default:
+        return GameGUI::handle(event);
+    }
+}
+
+void PartySelection::chooseNpc(int npc) {
+    if (!isSupportedNpc(npc)) {
+        return;
+    }
+    auto member = availableMember(npc);
+    _selectedNpc = member ? npc : -1;
+    showMemberDetails(member ? std::make_optional(std::cref(*member)) : std::nullopt);
     refreshNpcButtons();
     refreshAcceptButton();
     refreshPreview();
+}
+
+std::optional<int> PartySelection::pointedNpc() {
+    for (int npc = npcCount() - 1; npc >= 0; --npc) {
+        if (_gui->isPointerOver(getNpcButton(npc))) {
+            return npc;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<int> PartySelection::keyboardNpc() {
+    const auto active = _gui->activeControl();
+    if (!active) {
+        return std::nullopt;
+    }
+    for (int npc = 0; npc < npcCount(); ++npc) {
+        if (&active->get() == &getNpcButton(npc)) {
+            return npc;
+        }
+    }
+    return std::nullopt;
+}
+
+std::shared_ptr<Creature> PartySelection::availableMember(int npc) const {
+    if (!isSupportedNpc(npc)) {
+        return nullptr;
+    }
+    Party &party = _game.party();
+    return party.isMemberAvailable(npc) ? party.getAvailableMember(npc) : nullptr;
+}
+
+// Ours: the layout decides (a K2 layout in a K1 session has the 3D view
+// refreshPreview fills, not KotOR's picture), and a control the presented
+// layout lacks is skipped.
+void PartySelection::showMemberDetails(std::optional<std::reference_wrapper<const Creature>> member) {
+    const bool tsl = isTSL();
+    const bool shown = member.has_value();
+    for (const auto &label : {_controls.LBL_NPC_NAME, _controls.LBL_NPC_LEVEL}) {
+        if (label) {
+            label->setVisible(shown);
+        }
+    }
+    if (!tsl && _controls.LBL_3D) {
+        _controls.LBL_3D->setVisible(shown);
+    }
+    if (!member) {
+        return;
+    }
+    const Creature &creature = *member;
+    if (_controls.LBL_NPC_NAME) {
+        _controls.LBL_NPC_NAME->setTextMessage(creature.name());
+    }
+    if (_controls.LBL_NPC_LEVEL) {
+        const auto &classLevels = creature.attributes().classLevels();
+        const std::string className = classLevels.empty() ? std::string() : classLevels.back().first->name();
+        _controls.LBL_NPC_LEVEL->setTextMessage(_services.resource.strings.getText(kStrRefLevel) + " " +
+                                                std::to_string(creature.attributes().getAggregateLevel()) + " " +
+                                                className);
+    }
+    if (!tsl && _controls.LBL_3D) {
+        _controls.LBL_3D->setBorderFill(memberPicture(creature));
+    }
+}
+
+std::string PartySelection::memberPicture(const Creature &member) const {
+    const std::string picture = member.basePortraitResRef() + "3";
+    const std::string dark = picture + "e";
+    auto &resources = _services.resource.resources;
+    if (member.goodEvil() <= kDarkPictureGoodEvil &&
+        (resources.locate(ResourceId(dark, ResType::Tga)) || resources.locate(ResourceId(dark, ResType::Tpc)))) {
+        return dark;
+    }
+    return picture;
 }
 
 void PartySelection::refreshNpcButtons() {

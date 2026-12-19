@@ -13,6 +13,7 @@ headless | hide the window for scripted batch runs | 0
 vsync | enable V-Sync | 1
 fullresworld | draw the world at full resolution, see below | 0
 stretch | stretch the screen to the window's shape, see below | 0
+syscursor | show the cursor as the system's own cursor, see below | 0
 wheelzoom | zoom the follow camera with the mouse wheel | 0
 grass | enable grass | 1
 shadows | enable shadows | 1
@@ -31,14 +32,16 @@ guitextscale | GUI text scale | 0.5
 guidialogtextscale | dialog text scale | 0.6
 guiborderscale | GUI border scale | 1.0
 guilistscale | GUI list row scale | 0.5
+cursorscale | pointer scale, above 0 and at most 8 | 0.5
 musicvol | music volume in percents | 85
 voicevol | voice volume in percents | 85
 soundvol | sound volume in percents | 85
 movievol | movie volume in percents | 85
 voices2d | number of 2D voices, half for streams | 24
 voices3d | number of 3D voices | 16
-logsev | minimum log severity | 1 
-logch | log channel mask | 1
+workers | worker threads for background jobs, at most 64; 0 picks a number from the hardware | 0
+logsev | log levels, see [Logging](logging.md#log-levels) | info
+logbacktraces | least severe log level whose lines carry a backtrace, see [Logging](logging.md#backtraces) | error
 
 Options can be passed on the command line, e.g. `engine --game GAME_DIR --dev 1`, or set as `name=value` in `reone.cfg` in the current working directory. Command-line values take precedence. GUI scale values must be finite and greater than zero.
 
@@ -49,6 +52,7 @@ Developer mode facilitates debugging of the engine. Enabling developer mode has 
 - Warp button is enabled in the main menu
 - First person camera can be toggled using the V key
 - Game speed can be changed using "+" and "-" keys
+- OpenGL errors and warnings from the driver are logged, where it supports `KHR_debug`
 
 ### Full-Resolution World
 
@@ -57,6 +61,10 @@ On a high-density display, or in fullscreen on a desktop larger than the render 
 ### Stretch
 
 In fullscreen the window takes the desktop's size, or with a refresh rate the nearest display mode, whose shape can differ from the render width and height (a 4:3 resolution on a 16:9 display). By default the screen keeps its shape: it is drawn as large as fits, centred, with black bars beside it or above and below. With `stretch` on it fills the window instead, stretched out of shape.
+
+### System Cursor
+
+By default the game draws the cursor at the end of each frame, so it moves only as often as frames are drawn. With `syscursor` on, the game's cursor is shown as the system's own cursor instead: the system moves it with the mouse at the display's rate, however long a frame takes to draw, and it changes image when a button is pressed or released, without waiting for the frame to be drawn. The system cursor is not darkened or lightened by the gamma setting, and frame captures do not show it. A pointer that would be larger than 256 pixels a side on the screen, from a large `cursorscale` or a high-density display, is drawn by the game as with the option off.
 
 ### Texture Quality
 
@@ -71,28 +79,3 @@ In fullscreen the window takes the desktop's size, or with a refresh rate the ne
 - 2 - 4x
 - 3 - 8x
 - 4 - 16x
-
-### Log Severity
-
-- 0 - Debug
-- 1 - Info
-- 2 - Warning
-- 3 - Error
-- 4 - None
-
-### Log Channels
-
-The channel mask filters debug and info messages. Warnings and errors are logged whatever their channel.
-
-- 1 - General
-- 2 - Resources
-- 4 - Resources (verbose)
-- 8 - Graphics
-- 16 - Audio
-- 32 - GUI
-- 64 - Perception
-- 128 - Conversation
-- 256 - Combat
-- 512 - Script
-- 1024 - Script (verbose)
-- 2048 - Script (very verbose)

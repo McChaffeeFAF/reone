@@ -125,9 +125,11 @@ public:
     MockStatistic();
     ~MockStatistic() override;
 
-    MOCK_METHOD(void, resetDrawCalls, (), (override));
+    MOCK_METHOD(void, reset, (), (override));
     MOCK_METHOD(void, incrementDrawCalls, (), (override));
+    MOCK_METHOD(void, addParticles, (int), (override));
     MOCK_METHOD(int, numDrawCalls, (), (const override));
+    MOCK_METHOD(int, numParticles, (), (const, override));
 };
 
 class MockTextureRegistry : public ITextureRegistry,
@@ -151,7 +153,7 @@ public:
     MOCK_METHOD(void, setParticles, (const std::function<void(ParticleUniforms &)> &), (override));
     MOCK_METHOD(void, setGrass, (const std::function<void(GrassUniforms &)> &), (override));
     MOCK_METHOD(void, setWalkmesh, (const std::function<void(WalkmeshUniforms &)> &), (override));
-    MOCK_METHOD(void, setText, (const std::function<void(TextUniforms &)> &), (override));
+    MOCK_METHOD(void, setText, (const std::function<void(TextUniforms &)> &, int), (override));
     MOCK_METHOD(void, setScreenEffect, (const std::function<void(ScreenEffectUniforms &)> &), (override));
 };
 
@@ -182,6 +184,10 @@ public:
 
     MockShaderRegistry &shaderRegistry() {
         return *_shaderRegistry;
+    }
+
+    MockTextureRegistry &textureRegistry() {
+        return *_textureRegistry;
     }
 
     MockUniforms &uniforms() {

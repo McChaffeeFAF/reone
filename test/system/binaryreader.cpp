@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "reone/system/binaryreader.h"
+#include "reone/system/exception/endofstream.h"
 #include "reone/system/stream/memoryinput.h"
 #include "reone/system/stringbuilder.h"
 
@@ -189,4 +190,27 @@ TEST(BinaryReader, should_reject_an_unreasonable_cstring_limit) {
 
     EXPECT_THROW(reader.readCString(0x7fffffff), ValidationException);
     EXPECT_EQ("a", reader.readCString(16));
+}
+
+TEST(BinaryReader, should_read_no_bytes_without_moving_and_fail_on_a_short_read) {
+    // given
+    auto input = ByteBuffer {'a', 'b', 'c'};
+    auto stream = MemoryInputStream(input);
+    auto reader = BinaryReader(stream, boost::endian::order::little);
+
+    // when
+    reader.seek(1);
+    auto none = reader.readBytes(0);
+    auto posAfterNone = reader.position();
+    reader.seek(3);
+    auto noneAtEnd = reader.readBytes(0);
+    reader.seek(1);
+
+    // then
+    EXPECT_TRUE(none.empty());
+    EXPECT_EQ(1u, posAfterNone);
+    EXPECT_TRUE(noneAtEnd.empty());
+    EXPECT_THROW(reader.readBytes(3), EndOfStreamException);
+    // No terminator fits in no bytes.
+    EXPECT_THROW(reader.readCString(0), std::runtime_error);
 }

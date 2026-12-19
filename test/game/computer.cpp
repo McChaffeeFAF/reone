@@ -15,6 +15,7 @@
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/computer.h"
+#include "reone/game/object/creature.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -299,7 +300,6 @@ TEST_P(ComputerGUITest, finish_without_replies_clears_camera) {
     // at all would open a KotOR computer conversation as a one-liner.
     dialog->entries[0].replies.resize(1);
     dialog->entries[0].replies[0].active = "no_reply";
-    dialog->entries[0].replies[0].notActive = true;
     computer->start(dialog, nullptr);
     expectRender(true);
     computer->handle(press(input::KeyCode::Return));

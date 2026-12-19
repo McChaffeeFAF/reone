@@ -188,10 +188,12 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
     // dialog, which a first line held by the dialog gate would expose.
     _currentEntry = nullptr;
     _replies.clear();
-    debug("Start " + dialog->resRef, LogChannel::Conversation);
+    debug(LogChannel::GameConversation, "Start %s", dialog->resRef);
 
     _paused = false;
     _endReached = false;
+    // Parts of a line left waiting end with the conversation they came from.
+    _subtitleParts.clear();
     _dialog = dialog;
     _owner = owner;
     _partner = listener;
@@ -218,6 +220,14 @@ std::shared_ptr<Object> Conversation::resolveParticipantObject(const std::string
             return owner();
         }
         if (!_game.isTSL() && boost::iequals(participant, kParticipantPlayer)) {
+            return _game.party().player();
+        }
+        break;
+    case ParticipantSite::Listener:
+        if (boost::iequals(participant, kParticipantOwner)) {
+            return owner();
+        }
+        if (boost::iequals(participant, kParticipantPlayer)) {
             return _game.party().player();
         }
         break;
@@ -306,7 +316,7 @@ void Conversation::unequipEntryParticipants() {
     }
     unequipNodeParticipant(currentEntrySpeaker());
     if (!_currentEntry->listener.empty()) {
-        unequipNodeParticipant(resolveParticipantObject(_currentEntry->listener, ParticipantSite::Speaker));
+        unequipNodeParticipant(resolveParticipantObject(_currentEntry->listener, ParticipantSite::Listener));
     }
     unequipNodeParticipant(_game.party().player());
     unequipNodeAnimationParticipants(*_currentEntry);
@@ -318,7 +328,7 @@ void Conversation::unequipReplyParticipants() {
     }
     for (const auto *reply : _replies) {
         if (!reply->listener.empty()) {
-            unequipNodeParticipant(resolveParticipantObject(reply->listener, ParticipantSite::Speaker));
+            unequipNodeParticipant(resolveParticipantObject(reply->listener, ParticipantSite::Listener));
         }
         unequipNodeAnimationParticipants(*reply);
     }
@@ -407,7 +417,7 @@ void Conversation::loadStartEntry(const std::function<void()> &opening) {
         return;
     }
     if (entryIdx == -1) {
-        debug("Finish (no active start entry)", LogChannel::Conversation);
+        debug("Finish (no active start entry)", LogChannel::GameConversation);
         finish();
         return;
     }
@@ -663,10 +673,33 @@ static std::string getVariedSound(const Dialog::EntryReply &node, int variation)
     return ResRef(sound + std::to_string(variation)).value();
 }
 
+// A line is cut into parts at each "##", which takes one character from each
+// side with it. The last part runs to the end of the line. A part that would
+// start with "##", or more than eight parts, leave the line whole.
+static std::deque<std::string> cutIntoSubtitleParts(const std::string &text) {
+    static constexpr size_t kMaxSubtitleParts = 8;
+    std::deque<std::string> parts;
+    size_t from = 0;
+    for (size_t cut = text.find("##"); cut != std::string::npos; cut = text.find("##", from)) {
+        if (cut == from) {
+            return {};
+        }
+        parts.push_back(text.substr(from, cut - 1 - from));
+        from = cut + 3;
+    }
+    if (!parts.empty() && from < text.size()) {
+        parts.push_back(text.substr(from));
+    }
+    if (parts.size() > kMaxSubtitleParts) {
+        return {};
+    }
+    return parts;
+}
+
 void Conversation::loadEntry(int index, bool start) {
     auto generation = _generation;
     auto dialog = _dialog; // retain nodes across callbacks, including conditions
-    debug("Load entry " + std::to_string(index), LogChannel::Conversation);
+    debug(LogChannel::GameConversation, "Load entry %d", index);
     if (start) {
         _game.areaMusic().playDialogAmbientTrack(_dialog->ambientTrack);
     }
@@ -698,7 +731,7 @@ void Conversation::loadEntry(int index, bool start) {
 
     std::string entryText(_game.substituteCustomTokens(_currentEntry->text));
     if (oneLiner) {
-        debug("Dialog: finish (one-liner)");
+        debug("Dialog: finish (one-liner)", LogChannel::GameConversation);
 
         // A one-liner is not shown in the conversation's panel. A line with
         // text is barked, and the conversation's end script runs then, with
@@ -726,14 +759,17 @@ void Conversation::loadEntry(int index, bool start) {
                                 : _currentEntry->voResRef;
             }
             const auto speaker = currentEntrySpeaker();
+            std::shared_ptr<audio::AudioSource> voice;
             if (speaker) {
-                _game.playBarkSound(*speaker, barkSound);
+                voice = _game.playBarkSound(*speaker, barkSound);
             }
             // The bark shows only near its speaker, unless the conversation
             // ignores its start range.
             const float barkDuration = spokenLineSeconds(entryText);
             setBarkText(std::move(entryText), barkDuration, speaker ? speaker->id() : script::kObjectInvalid,
                         _game.conversationIgnoresStartRange());
+            // A bark whose sound plays lasts as long as the sound.
+            _game.setBarkBubbleVoice(std::move(voice));
             if (auto owner = _owner.resolve()) {
                 runEndScript(*_dialog, *owner);
                 if (!isCurrent(generation)) {
@@ -758,9 +794,21 @@ void Conversation::loadEntry(int index, bool start) {
         return;
     }
 
+    // While parts of a line cut at "##" wait, an entry shows the next one in
+    // place of its own text. Otherwise its own text may be cut in turn.
+    if (_subtitleParts.empty()) {
+        _subtitleParts = cutIntoSubtitleParts(entryText);
+    }
+    if (!_subtitleParts.empty()) {
+        entryText = std::move(_subtitleParts.front());
+        _subtitleParts.pop_front();
+    }
+
     // The entry is shown before its scripts run: its message, its line in the
     // dialogue list, its voice, its camera shot and its participants. Its
-    // journal entry and plot experience follow.
+    // journal entry and plot experience follow. The pointer hides while it
+    // plays.
+    _game.setConversationHidesPointer(true);
     setMessage(entryText);
     logEntryLine(entryText);
     unequipEntryParticipants();
@@ -1275,7 +1323,7 @@ void Conversation::pickReply(int index) {
     }
     auto generation = _generation;
     const Dialog::EntryReply &reply = *_replies[index];
-    debug("Pick reply " + std::to_string(index), LogChannel::Conversation);
+    debug(LogChannel::GameConversation, "Pick reply %d", index);
 
     // The chosen reply goes to the dialog list under the party leader's name.
     if (auto leader = _game.party().getLeader()) {
@@ -1310,7 +1358,7 @@ void Conversation::pickReply(int index) {
             return;
         }
         if (entryIdx == -1) {
-            debug("Finish (no active entries)", LogChannel::Conversation);
+            debug("Finish (no active entries)", LogChannel::GameConversation);
             finish();
             return;
         }
@@ -1493,13 +1541,17 @@ void Conversation::endCurrentEntry() {
     _endEntryTimer.reset(0);
 
     // The entry's replies arrive as it ends: their conditions are tested and
-    // they are listed now, and the letterbox fade clears.
+    // they are listed now, and the letterbox fade clears. Replies listed to
+    // choose from show the pointer again.
     loadReplies();
     if (!isCurrent(generation)) {
         return;
     }
     if (!_replies.empty()) {
         _game.coolDownConversationClicks();
+    }
+    if (!_autoPickFirstReply && !_replies.empty()) {
+        _game.setConversationHidesPointer(false);
     }
     resetEntryFade();
 
@@ -1512,7 +1564,7 @@ void Conversation::endCurrentEntry() {
     if (_autoPickFirstReply) {
         pickReply(0);
     } else if (_replies.empty()) {
-        debug("Finish (no active replies", LogChannel::Conversation);
+        debug("Finish (no active replies", LogChannel::GameConversation);
         finish();
     } else if (_autoSkip) {
         if (std::optional<int> reply = _autoSkip->trySkipReply()) {

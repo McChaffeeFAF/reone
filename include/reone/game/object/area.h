@@ -89,6 +89,7 @@ public:
         float quadSize {0.0f};
         int ambient {0};
         int diffuse {0};
+        uint32_t emissive {0};
         glm::vec4 probabilities {0.0f};
     };
 
@@ -506,12 +507,13 @@ public:
     /**
      * Picks the rooms and objects drawn. With the area's visibility loaded,
      * the room shown around is the room found under the leader (see
-     * ISceneGraph::findRoomWalkmesh), or, while a conversation under way uses
-     * a camera of its own, under that camera; where none is found the last
-     * one stays, the first room of the layout at first. That room and those
-     * its visibility lists are shown, and an object is drawn when it is in a
-     * shown room (see isModelInShownRoom). Without the area's visibility, or
-     * before any room, everything is drawn.
+     * ISceneGraph::findRoomWalkmesh), under the player of a minigame while one
+     * runs, or, while a conversation under way uses a camera of its own, under
+     * that camera; where none is found the last one stays, the first room of
+     * the layout at first. That room and those its visibility lists are shown,
+     * and an object is drawn when it is in a shown room (see
+     * isModelInShownRoom). Without the area's visibility, or before any room,
+     * everything is drawn.
      */
     void updateRoomVisibility();
     /** Reveals the map around each party member where it stands. */
@@ -530,9 +532,9 @@ public:
      */
     bool isPointInShownRoom(const glm::vec3 &point) const;
     /**
-     * Where the room shown around is looked for: the leader's position, or
-     * the camera of a conversation under way that uses one of its own; none
-     * without a leader.
+     * Where the room shown around is looked for: the leader's position, that
+     * of a minigame's player while one runs, or the camera of a conversation
+     * under way that uses one of its own; none without a leader.
      */
     std::optional<glm::vec3> roomViewPosition() const;
 
@@ -796,6 +798,7 @@ public:
 
     void setUnescapable(bool value);
     /** Whether the map's transit button is disabled; the area saves it. */
+    bool isTransitDisabled() const { return _transitDisabled; }
     void setTransitDisabled(bool disabled) { _transitDisabled = disabled; }
 
     // Music and ambient sound
@@ -842,7 +845,7 @@ public:
      * This removes Area indexes, Room/Trigger tenancy and presentation
      * attachment without firing authored exit behavior or ending semantic
      * object lifetime. It is the transfer seam for a world object moving into
-     * another owning graph.
+     * another owning graph. A creature's combat round ends with it.
      */
     bool releaseObject(const std::shared_ptr<Object> &object);
 
@@ -1218,6 +1221,8 @@ private:
     // Objects
 
     ObjectList _objects;
+    /** The place in the list of the object an update comes to next. */
+    size_t _nextObject {0};
     /** Every object in the area, in X order. */
     std::vector<Object *> _objectsByX;
     /** Where the last shape query found its object: every shape query shares this cursor. */
@@ -1314,6 +1319,11 @@ private:
     uint32_t _sunFogColor {0};
 
     // END Fog
+
+    /** The wind's strength: none, light or strong. */
+    int _windPower {0};
+    /** The sun's lights, in an area that gives them a colour. */
+    std::shared_ptr<scene::ModelSceneNode> _sun;
 
     void init();
 
@@ -1455,6 +1465,8 @@ private:
     /** Mark the creatures the player is aware of. */
     void updatePresence();
     void updateObjectSelection();
+    /** Whether the object under the pointer counts as hostile for its target range. */
+    bool isHostileUnderPointer(const Object &object, const Creature &leader) const;
 
     /**
      * The nth nearest creature to origin that matches the criteria, the
@@ -1513,6 +1525,8 @@ private:
     void loadHearing(const resource::generated::ARE &are);
     void loadGrass(const resource::generated::ARE &are);
     void loadFog(const resource::generated::ARE &are);
+    void loadWind(const resource::generated::ARE &are);
+    void loadSun(const resource::generated::ARE &are);
     void loadMiniGame(const resource::generated::ARE &are);
     void loadBehaviourFlags(const resource::generated::ARE &are);
 

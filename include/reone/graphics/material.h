@@ -55,6 +55,8 @@ public:
     int bumpMapFrame {0};
     /** The frame of a main texture that cycles through frames, bound to TextureUnits::mainTexArray. */
     int mainTexFrame {0};
+    /** The frame of a hologram texture that cycles through frames, bound to TextureUnits::hologramArray. */
+    int hologramFrame {0};
 
     glm::vec3 ambientColor {1.0f};
     glm::vec3 diffuseColor {1.0f};
@@ -105,6 +107,11 @@ public:
      */
     glm::vec4 illumination {0.0f};
 
+    /**
+     * Whether lights shine on the surface at their colour times how far they
+     * have faded in, leaving out their multiplier.
+     */
+    bool unscaledLights {false};
     std::optional<BlendMode> blending;
     std::optional<FaceCullMode> faceCulling;
     std::optional<PolygonMode> polygonMode;
@@ -120,6 +127,9 @@ public:
         }
         return it->second;
     }
+
+    /** The shader features (UniformsFeatureFlags) the material is drawn with. */
+    int featureMask() const;
 };
 
 } // namespace graphics

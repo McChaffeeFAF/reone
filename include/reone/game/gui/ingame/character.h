@@ -17,12 +17,12 @@
 
 #pragma once
 
+#include <optional>
+
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
 #include "reone/gui/control/slider.h"
-#include "reone/scene/graph.h"
-#include "reone/scene/node/model.h"
 
 #include "../../gui.h"
 
@@ -50,6 +50,13 @@ public:
     void clearSelection() override;
 
     void refreshControls();
+    void refreshCharacter() override { refreshControls(); }
+    /**
+     * Shows the sheet as it opens: its 3D view shows the leader afresh,
+     * facing the camera. Back from a level-up the sheet opened, the view
+     * stays as it was.
+     */
+    void open();
     /** The script selection panel has its title where the in-game menu's navigation is. */
     bool coversInGameMenu() const override { return _scriptSelectOpen; }
 
@@ -193,6 +200,19 @@ private:
     /** The row whose description the panel shows, or -1 before any. */
     int _scriptDescribedRow {-1};
 
+    /** The creature the 3D view shows, for the leader it stands for. */
+    std::shared_ptr<Creature> _shownCreature;
+    /** The leader the shown creature was built for. */
+    std::weak_ptr<Creature> _shownLeader;
+    /** The leader's good/evil as the view shows it. */
+    int _shownGoodEvil {0};
+    /** Whether the pointer is on the 3D view's button. */
+    bool _turnButtonHovered {false};
+    /** The way a held mouse button turns the view's character: -1 or 1. */
+    std::optional<int> _heldTurn;
+    /** Whether the sheet opened the level-up shown over it. */
+    bool _levelUpOpened {false};
+
     void onGUILoaded() override;
 
     /** Load the AI script panel, one row per aiscripts row, and wire its buttons. */
@@ -292,11 +312,24 @@ private:
     void confirmAutoLevelUp();
     /** Hands control to a party member, whom the screen then shows. */
     void changeCharacter(int member);
+    /**
+     * Shows the leader in the 3D view, in what it wears, posed for its
+     * good/evil and facing the camera, when the view shows no creature yet
+     * or the leader or its good/evil has changed.
+     */
     void refresh3D();
+    /** Turns the view's character \p degrees, one way or the other. */
+    void turnShownCreature(int way, float degrees);
     /** Show, in TSL, the line describing the leader's Pure Good or Pure Evil Force mastery. */
     void refreshForceMastery(const Creature &leader);
+    /** Vitality, Defense and, for a Force user, Force points. */
+    void refreshPools(const Creature &leader);
+    void refreshAbilities(const Creature &leader);
+    void refreshSavingThrows(const Creature &leader);
+    void refreshExperience(const Creature &leader);
+    /** KotOR: the leader's effect icons. */
+    void refreshEffectIcons(const Creature &leader);
 
-    std::shared_ptr<scene::ModelSceneNode> getSceneModel(scene::ISceneGraph &sceneGraph) const;
     std::string describeClass(ClassType clazz) const;
 };
 

@@ -69,6 +69,7 @@
 #include "reone/game/debug.h"
 #include "reone/game/shaperules.h"
 #include "reone/scene/drawdebug.h"
+#include "reone/system/profilezone.h"
 
 namespace reone {
 
@@ -584,8 +585,7 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
                           const std::vector<const PathBarrier *> &barriers,
                           const PlanEnds &ends) {
     // Reset the context.
-    ctx.state.resize(uni.faces.size());
-    memset(&ctx.state[0], 0xFF, sizeof(ctx.state[0]) * ctx.state.size());
+    ctx.state.assign(uni.faces.size(), AStarFace {AStarFace::Unvisited, UINT32_MAX});
     ctx.open.resize(0);
 
     // Initialize the algorithm. Find a reverse path - a path from toFace to
@@ -968,6 +968,7 @@ std::string describePlan(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 
 }
 
 std::optional<Path> createPath(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to) {
+    R_PROFILE_ZONE("createPath");
     for (int32_t i = 0; i < pf.paths.size(); ++i) {
         AStarPath &path = pf.paths[i];
         if (path.active) {

@@ -20,13 +20,17 @@
 #include "../decodedcache.h"
 #include "../types.h"
 
-#include <future>
+#include <unordered_map>
 
 namespace reone {
+
+class IClock;
+class IJobService;
 
 namespace audio {
 
 class AudioClip;
+class IPendingClip;
 
 }
 
@@ -44,12 +48,22 @@ public:
      * For music and ambience, which nothing in the simulation waits on: the
      * clip is decoded off the main thread. Returns it once decoded; while it
      * is still decoding returns nullptr and sets pending. Implementations
-     * without a background path decode here.
+     * without a background path decode here. (Ours; AudioClips builds it on
+     * request.)
      */
     virtual std::shared_ptr<audio::AudioClip> getInBackground(const std::string &key, bool &pending) {
         pending = false;
         return get(key);
     }
+
+    /**
+     * The clip, decoded on the background workers rather than here, for a
+     * sound too long to decode while the game waits, as music is. Its lookups
+     * are made here, the first of them at once, so a clip that is not there
+     * is known to be missing as soon as this returns. A clip already decoded
+     * is ready at once, and one decoded here is kept as get keeps it.
+     */
+    virtual std::shared_ptr<audio::IPendingClip> request(const std::string &key) = 0;
     /** Whether an MP3 named \p resRef is there, streamed or not; nothing is decoded. */
     virtual bool hasMp3(const std::string &resRef) = 0;
 };
@@ -63,15 +77,25 @@ public:
  * bucket they have no evidence for. Format preference is unchanged: MP3 is
  * still preferred over WAV across both, not within each.
  */
+using AudioClipCache = DecodedCache<std::string, audio::AudioClip>;
+
 class AudioClips : public IAudioClips {
 public:
-    AudioClips(IResources &resources, IResources &streamResources) :
+    /**
+     * \p jobs are the workers a requested clip is decoded on, and \p clock
+     * says how long one has been turned away. Without them, as a tool that
+     * runs no workers is, a requested clip is decoded where it is asked for.
+     */
+    AudioClips(IResources &resources, IResources &streamResources, IJobService *jobs = nullptr, IClock *clock = nullptr) :
         _resources(resources),
-        _streamResources(streamResources) {
+        _streamResources(streamResources),
+        _jobs(jobs),
+        _clock(clock) {
     }
 
     void clear() override {
-        _objects.clear();
+        _objects->clear();
+        _backgroundRequests.clear();
     }
 
     bool hasMp3(const std::string &resRef) override {
@@ -83,25 +107,29 @@ public:
         return entry(key).value;
     }
 
+    std::shared_ptr<audio::IPendingClip> request(const std::string &key) override;
+
     /// The cached clip with the lookups it was read from, for a value built from it.
-    const DecodedCache<std::string, audio::AudioClip>::Entry &entry(const std::string &key);
+    const AudioClipCache::Entry &entry(const std::string &key) {
+        return _objects->get(key, [this, &key](ResourceReads &reads) {
+            return doGet(key, reads);
+        });
+    }
 
     std::shared_ptr<audio::AudioClip> getInBackground(const std::string &key, bool &pending) override;
 
 private:
     IResources &_resources;
     IResources &_streamResources;
+    IJobService *_jobs;
+    IClock *_clock;
 
-    DecodedCache<std::string, audio::AudioClip> _objects;
-    /** Ours: clips decoding off the main thread, with the lookups they were read from. */
-    struct Decoding {
-        std::future<std::shared_ptr<audio::AudioClip>> clip;
-        ResourceReads reads;
-    };
-    std::unordered_map<std::string, Decoding> _decoding;
+    /** Shared with the clips being decoded on workers, which keep theirs here when they end, if it is still there. */
+    std::shared_ptr<AudioClipCache> _objects {std::make_shared<AudioClipCache>()};
+    /** Ours: the requests getInBackground polls until their clips are decoded. */
+    std::unordered_map<std::string, std::shared_ptr<audio::IPendingClip>> _backgroundRequests;
 
     std::shared_ptr<audio::AudioClip> doGet(const std::string &resRef, ResourceReads &reads);
-    std::optional<Resource> findClipData(const std::string &resRef, ResType type, ResourceReads &reads);
 };
 
 } // namespace resource

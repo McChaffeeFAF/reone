@@ -32,6 +32,7 @@ namespace audio {
 
 class AudioClip;
 class IContext;
+class IPendingClip;
 
 /**
  * A pitch strayed at random by \p variance, taken within 0 to 1: up by up to
@@ -86,10 +87,12 @@ public:
      */
     virtual void setRoomReverb(bool reverb) = 0;
     /**
-     * Whether any source reaches the reverb, as the EAX level asks. Sources
-     * already playing take it at once.
+     * Renders the rooms' environments, obstruction and air absorption, or
+     * with \p on false none of them. Sources already playing take it at
+     * once; with it back on, their obstruction is found again and eases in
+     * from none.
      */
-    virtual void setReverbEnabled(bool enabled) = 0;
+    virtual void setEffectsOn(bool on) = 0;
     /**
      * Sets how positional sources are found obstructed: as each one starts,
      * and again once it or the listener has moved, or the obstructions were
@@ -169,6 +172,23 @@ public:
         std::optional<glm::vec3> position = std::nullopt,
         std::optional<SoundDistances> distances = std::nullopt,
         std::optional<float> pitchVariance = std::nullopt) = 0;
+
+    /**
+     * As play, for a clip still being decoded: the source starts at once and
+     * is heard once the clip comes (see AudioSource). A clip whose decoding
+     * has already ended plays as play would play it.
+     *
+     * @return the source, played or not, or none when there is no clip to play
+     */
+    virtual std::shared_ptr<AudioSource> playPending(
+        std::shared_ptr<IPendingClip> pending,
+        AudioType type,
+        std::optional<int> group,
+        float gain = 1.0f,
+        bool loop = false,
+        std::optional<glm::vec3> position = std::nullopt,
+        std::optional<SoundDistances> distances = std::nullopt,
+        std::optional<float> pitchVariance = std::nullopt) = 0;
 };
 
 class AudioMixer : public IAudioMixer, boost::noncopyable {
@@ -194,7 +214,7 @@ public:
     void setStreamedGroups(std::set<int> groups) override;
     void setDryGroups(std::set<int> groups) override;
     void setRoomReverb(bool reverb) override;
-    void setReverbEnabled(bool enabled) override;
+    void setEffectsOn(bool on) override;
     void setObstructionTest(ObstructionTest test) override;
     void invalidateObstruction() override;
     void setAmbientGroups(std::set<int> groups) override;
@@ -209,6 +229,16 @@ public:
 
     std::shared_ptr<AudioSource> play(
         std::shared_ptr<AudioClip> clip,
+        AudioType type,
+        std::optional<int> group,
+        float gain = 1.0f,
+        bool loop = false,
+        std::optional<glm::vec3> position = std::nullopt,
+        std::optional<SoundDistances> distances = std::nullopt,
+        std::optional<float> pitchVariance = std::nullopt) override;
+
+    std::shared_ptr<AudioSource> playPending(
+        std::shared_ptr<IPendingClip> pending,
         AudioType type,
         std::optional<int> group,
         float gain = 1.0f,
@@ -264,8 +294,8 @@ private:
     std::set<int> _dryGroups;
     /** See setRoomReverb. */
     bool _roomReverb {false};
-    /** See setReverbEnabled. */
-    bool _reverbEnabled {true};
+    /** See setEffectsOn. */
+    bool _effectsOn {true};
     ObstructionTest _obstructionTest;
     /** The source whose obstruction is worked out next. */
     size_t _nextObstructed {0};
@@ -321,6 +351,8 @@ private:
     bool isStreamed(const ActiveSource &active) const;
     /** Works out how obstructed a positional source is now, and with \p jump hears it so at once. */
     void obstruct(ActiveSource &active, bool jump);
+    /** Whether obstruction is heard: the effects are on and the device renders it. */
+    bool rendersObstruction() const;
     /** Whether a source's obstruction is out of date: it or the listener has moved, or it was invalidated. */
     bool isObstructionStale(const ActiveSource &active, const glm::vec3 &listener) const;
     /** Works out again how obstructed the stale sources are, as far as \p seconds of budget allow. */
@@ -355,6 +387,20 @@ private:
     bool updateRange(ActiveSource &active, const glm::vec3 &listener);
     /** Sets the overall gain from the fade under way. */
     void renderFade();
+    /**
+     * Starts a source of \p clip, or of \p pending when there is no clip, as
+     * play tells.
+     */
+    std::shared_ptr<AudioSource> start(
+        std::shared_ptr<AudioClip> clip,
+        std::shared_ptr<IPendingClip> pending,
+        AudioType type,
+        std::optional<int> group,
+        float gain,
+        bool loop,
+        std::optional<glm::vec3> position,
+        std::optional<SoundDistances> distances,
+        std::optional<float> pitchVariance);
 };
 
 } // namespace audio

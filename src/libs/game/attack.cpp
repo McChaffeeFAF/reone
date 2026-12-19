@@ -227,8 +227,7 @@ static AttackResolution computeAttack(
 
     if (attacker.hasAssuredHit()) {
         resolution.result = AttackResultType::HitSuccessful;
-        debug(str(boost::format("computeAttack: assured hit: roll(%d)") % resolution.roll),
-              LogChannel::Combat);
+        debug(LogChannel::GameCombat, "computeAttack: assured hit: roll(%d)", resolution.roll);
         return resolution;
     }
 
@@ -243,16 +242,14 @@ static AttackResolution computeAttack(
     if (resolution.roll == 1) {
         resolution.result = AttackResultType::Miss;
         resolution.naturalOne = true;
-        debug(str(boost::format("computeAttack: miss: roll(1)")), LogChannel::Combat);
+        debug(LogChannel::GameCombat, "computeAttack: miss: roll(1)");
         return resolution;
     }
 
     if (resolution.roll != 20 &&
         (resolution.roll + attackBonus) < defense) {
         resolution.result = AttackResultType::Miss;
-        debug(str(boost::format("computeAttack: miss: roll(%d), bonus(%d), defense(%d)") %
-                  resolution.roll % attackBonus % defense),
-              LogChannel::Combat);
+        debug(LogChannel::GameCombat, "computeAttack: miss: roll(%d), bonus(%d), defense(%d)", resolution.roll, attackBonus, defense);
         return resolution;
     }
 
@@ -291,21 +288,18 @@ static AttackResolution computeAttack(
             resolution.criticalHitImmune = criticalHitImmune;
             if (!criticalHitImmune) {
                 resolution.result = AttackResultType::CriticalHit;
-                debug(str(boost::format("computeAttack: critical hit: roll(%d), confirmation(%d),"
-                                        " bonus(%d), defense(%d), critical threat(%d)") %
-                          resolution.roll % resolution.criticalConfirmationRoll % attackBonus %
-                          defense % criticalThreat),
-                      LogChannel::Combat);
+                debug(LogChannel::GameCombat, "computeAttack: critical hit: roll(%d), confirmation(%d),"
+                                              " bonus(%d), defense(%d), critical threat(%d)",
+                      resolution.roll, resolution.criticalConfirmationRoll, attackBonus, defense, criticalThreat);
                 return resolution;
             }
         }
     }
 
     resolution.result = AttackResultType::HitSuccessful;
-    debug(str(boost::format("computeAttack: hit: roll(%d), bonus(%d), defense(%d),"
-                            " critical threat(%d)") %
-              resolution.roll % attackBonus % defense % criticalThreat),
-          LogChannel::Combat);
+    debug(LogChannel::GameCombat, "computeAttack: hit: roll(%d), bonus(%d), defense(%d),"
+                                  " critical threat(%d)",
+          resolution.roll, attackBonus, defense, criticalThreat);
 
     return resolution;
 }
@@ -413,8 +407,7 @@ static void computeWeaponDamage(
         handType));
     damage.setCutsDoors(weapon->cutsDoors());
 
-    debug(str(boost::format("computeWeaponDamage: %s -> %s (%d)") % attacker.tag() % target.tag() % damage.total()),
-          LogChannel::Combat);
+    debug(LogChannel::GameCombat, "computeWeaponDamage: %s -> %s (%d)", attacker.tag(), target.tag(), damage.total());
 }
 
 /**
@@ -503,8 +496,7 @@ static void computeUnarmedDamage(
         false,
         handType));
 
-    debug(str(boost::format("computeUnarmedDamage: %s -> %s (%d)") % attacker.tag() % target.tag() % damage.total()),
-          LogChannel::Combat);
+    debug(LogChannel::GameCombat, "computeUnarmedDamage: %s -> %s (%d)", attacker.tag(), target.tag(), damage.total());
 }
 
 static bool grantsExtraMainHandAttack(FeatType feat) {
@@ -2382,7 +2374,7 @@ size_t AttackBuffer::signalReadyRanged(
     Creature &attacker,
     Object &target) {
 
-    // One discharge an update once due; the pause's end releases the rest.
+    // Every discharge that is due goes out; the swing's end releases the rest.
     const auto generation = _signalGeneration;
     size_t signaled = 0;
     while (generation == _signalGeneration && hasPendingDischarges()) {
@@ -2394,9 +2386,6 @@ size_t AttackBuffer::signalReadyRanged(
         ++_nextDischarge;
         ++signaled;
         signalDischarge(discharge, game, services, attacker, target);
-        if (!flush) {
-            break;
-        }
     }
     return signaled;
 }
@@ -2437,9 +2426,8 @@ size_t AttackBuffer::signalReadyMelee(
 
     assert(_meleeSequencePrepared &&
            "melee attack sequence is not prepared");
-    // Hits are released in attack order, one hit an update once due: once
-    // the swing has run past its impact time. The pause's end releases the
-    // rest.
+    // Hits are released in attack order, each once the swing has run past its
+    // impact time. The swing's end releases the rest.
     const auto generation = _signalGeneration;
     size_t signaled = 0;
     for (size_t index = 0; index < _attacks.size(); ++index) {
@@ -2457,11 +2445,8 @@ size_t AttackBuffer::signalReadyMelee(
         // round and zero the count.
         --_pendingMeleeAttacks;
         ++signaled;
+        // The release may retire the round, which ends the loop.
         signalAttack(attack, game, services, attacker, target);
-        // The release may have retired the round; touch nothing of it.
-        if (!flush) {
-            break;
-        }
     }
     return signaled;
 }
@@ -3273,9 +3258,10 @@ AttackApproachStep approachAttackTarget(Creature &attacker, Object &target, floa
     bool blockedHere = false;
     if (sight) {
         attacker.clearBlockedAttackSight();
-    } else if ((blockedHere = attacker.noteBlockedAttackSight()) && attacker.actsAsPC()) {
+    } else if (dt > 0.0f && (blockedHere = attacker.noteBlockedAttackSight()) && attacker.actsAsPC()) {
         // The player character gives up a target it cannot see; the line
-        // reaches the player only while controlling it.
+        // reaches the player only while controlling it. Where no time passes,
+        // an attacker backing off has not had the chance to move.
         if (game.party().getLeader().get() == &attacker) {
             game.addFeedbackMessage(kNoAttackSightStrRef);
         }
@@ -3675,7 +3661,7 @@ static int meleeAttackRow(const Creature &attacker, const Object &target, bool e
 }
 
 void releasePhysicalHits(AttackSchedule &schedule, AttackBuffer &attacks, Game &game, ServicesView &services,
-                         Creature &attacker, const std::shared_ptr<Object> &target, int pauseLeftMilliseconds, bool flush) {
+                         Creature &attacker, const std::shared_ptr<Object> &target, int swingLeftMilliseconds, bool flush) {
     if (!schedule.releasing()) {
         return;
     }
@@ -3685,9 +3671,8 @@ void releasePhysicalHits(AttackSchedule &schedule, AttackBuffer &attacks, Game &
     if (!target) {
         return;
     }
-    // A hit comes due by the swing's length less the pause left. A pause
-    // lengthened beyond the swing's leaves every hit due.
-    const auto run = static_cast<uint32_t>(kPhysicalAttackPauseMilliseconds - pauseLeftMilliseconds);
+    // A hit comes due by how far the swing has run.
+    const auto run = static_cast<uint32_t>(std::max(0, kPhysicalAttackPauseMilliseconds - swingLeftMilliseconds));
     if (schedule.isMelee()) {
         attacks.signalReadyMelee(run, flush, game, services, attacker, *target);
     } else {
@@ -3702,7 +3687,13 @@ std::optional<PhysicalAttackSwing> beginPhysicalAttack(
     // The exchange is engaged, and its partner held, before the round is
     // rolled; then the swing holds its own creature's round for its pause.
     auto &combat = attacker.game().combat();
+    const bool inRound = combat.ownsRound(attacker);
     const bool engaged = engages && combat.engagePhysicalTarget(attacker, target, kPhysicalAttackPauseMilliseconds);
+    // Starting the partner's round afresh may have ended the attacker's, and
+    // the attack with it.
+    if (inRound && !combat.ownsRound(attacker)) {
+        return std::nullopt;
+    }
     combat.pauseForSwing(attacker, kPhysicalAttackPauseMilliseconds);
     PhysicalAttackSwing swing;
     swing.engaged = engaged;

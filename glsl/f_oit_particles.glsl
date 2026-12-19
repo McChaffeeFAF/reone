@@ -3,7 +3,6 @@
 #include "u_particles.glsl"
 
 #include "i_forcesight.glsl"
-#include "i_luma.glsl"
 #include "i_oit.glsl"
 
 uniform sampler2D sMainTex;
@@ -30,6 +29,7 @@ flat in int fragInstanceID;
 
 layout(location = 0) out vec4 fragColor1;
 layout(location = 1) out vec4 fragColor2;
+layout(location = 2) out vec4 fragAdditive;
 
 void main() {
     float oneOverGridX = 1.0 / uGridSize.x;
@@ -48,7 +48,7 @@ void main() {
     vec4 mainTexSample = texture(sMainTex, uv);
     vec3 mainTexColor = mainTexSample.rgb;
     float mainTexAlpha = mainTexSample.a;
-    if (isFeatureEnabled(FEATURE_PREMULALPHA)) {
+    if (isFeatureEnabled(FEATURE_ADDITIVE)) {
         // "Lighten" particles (flares, glows, sparks) add light and hide
         // nothing. They go to a glow sum in the revealage target and leave the
         // weighted average and the revealage alone. (As see-through layers,
@@ -60,6 +60,7 @@ void main() {
             discard;
         }
         fragColor1 = vec4(0.0);
+        fragAdditive = vec4(0.0); // upstream's additive target stays for additive surfaces
         // Lighten keeps the brightest light rather than the sum (the retail
         // blend is a max), so overlapping glows don't pile up to white. It is
         // approximated by a 4-norm: the sum of glow^4 here, its 4th root in
@@ -90,4 +91,5 @@ void main() {
     float w = OIT_weight(gl_FragCoord.z, objectAlpha);
     fragColor1 = vec4(objectColor * w, objectAlpha);
     fragColor2 = vec4(w, 0.0, 0.0, 0.0);
+    fragAdditive = vec4(0.0);
 }

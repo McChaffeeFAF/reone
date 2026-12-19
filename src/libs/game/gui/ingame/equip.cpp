@@ -135,15 +135,16 @@ void Equipment::onGUILoaded() {
         _controls.BTN_CHANGE2->setOnClick([this]() { changeCharacter(2); });
     }
     if (!isTSL()) {
-        // KotOR's arrows step through the party: left to the member before
-        // the shown character, the last portrait, and right to the next.
-        findControl<Button>("BTN_CHARLEFT")->setOnClick([this]() {
-            changeCharacter(_view.subject.portraits[2].empty() ? 1 : 2);
-        });
-        findControl<Button>("BTN_CHARRIGHT")->setOnClick([this]() { changeCharacter(1); });
+        // KotOR's arrows step through the party: left to the member standing
+        // before the shown character, and right to the next.
+        if (auto left = findControl<Button>("BTN_CHARLEFT")) {
+            left->setOnClick([this]() { stepCharacter(-1); });
+        }
+        if (auto right = findControl<Button>("BTN_CHARRIGHT")) {
+            right->setOnClick([this]() { stepCharacter(1); });
+        }
     }
     if (isTSL()) {
-        useK2ShellTitle(_controls.LBL_TITLE);
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
     }
     if (_controls.BTN_NEXTNPC)
@@ -218,19 +219,29 @@ void Equipment::onGUILoaded() {
             }
         });
         slotButton.second->setOnSelectionChanged([this, slot](bool selected) {
-            if (!selected)
-                return;
-
-            activateSlot(slot);
-
-            const auto &strRefs = kSlotStrRefs.at(slot);
-            std::string slotDesc = interfaceText(_view.droid ? strRefs.droid : strRefs.normal);
-            // K1's second weapon set (K1 HUD parity) is named for its first.
-            if (slot == Slot::WeapL2 || slot == Slot::WeapR2) {
-                slotDesc += " (2)";
+            if (selected) {
+                enterSlot(slot);
             }
-            _controls.LBL_SLOTNAME->setTextMessage(slotDesc);
         });
+    }
+}
+
+void Equipment::enterSlot(Slot slot) {
+    activateSlot(slot);
+    const auto &strRefs = kSlotStrRefs.at(slot);
+    std::string slotDesc = interfaceText(_view.droid ? strRefs.droid : strRefs.normal);
+    // K1's second weapon set (K1 HUD parity) is named for its first.
+    if (slot == Slot::WeapL2 || slot == Slot::WeapR2) {
+        slotDesc += " (2)";
+    }
+    _controls.LBL_SLOTNAME->setTextMessage(slotDesc);
+}
+
+void Equipment::showChangedCharacter() {
+    const Slot entered = _selectedSlot == Slot::None ? _activeSlot : Slot::None;
+    update();
+    if (entered != Slot::None) {
+        enterSlot(entered);
     }
 }
 
@@ -470,21 +481,29 @@ bool Equipment::handle(const input::Event &event) {
         selectSlot(Slot::None);
         return true;
     }
-    // With no list open, the party key gives control to the next member standing.
-    if (event.type == input::EventType::KeyDown && event.key.code == input::KeyCode::Tab &&
-        _selectedSlot == Slot::None) {
-        changeCharacter(-1);
+    // With no list open, the party key sounds, whether or not control passes,
+    // and gives control to the next member standing.
+    if (isPartyKey(event) && _selectedSlot == Slot::None) {
+        if (changeCharacterOnPartyKey([this](int by) { return _backing && _backing->stepCharacter(by); })) {
+            showChangedCharacter();
+        }
         return true;
     }
     return PresentationGUI::handle(event);
 }
 
-void Equipment::changeCharacter(int member) {
-    if (!_backing) {
-        return;
+// The page shows the character again only when control passed: an open item
+// list stays open after a change that changes no one.
+void Equipment::changeCharacter(int place) {
+    if (_backing && changeCharacterByPortrait(place, [this](int at) { return _backing->changeCharacter(at); })) {
+        showChangedCharacter();
     }
-    _backing->changeCharacter(member);
-    update();
+}
+
+void Equipment::stepCharacter(int count) {
+    if (_backing && changeCharacterByPortrait(count, [this](int by) { return _backing->stepCharacter(by); })) {
+        showChangedCharacter();
+    }
 }
 
 void Equipment::update(float dt) {

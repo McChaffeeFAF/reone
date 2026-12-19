@@ -242,6 +242,9 @@ void Trigger::loadTrapModel() {
     }
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     _trapModel = sceneGraph.newModel(model, ModelUsage::Placeable);
+    // The pointer meets the mine's model: it picks the mine while the mine
+    // is shown and stops there, picking nothing, while it is hidden.
+    _trapModel->setUser(*this);
     _trapModel->setLocalTransform(glm::translate(trapModelPosition()));
     _trapModel->setDrawDistance(_game.options().graphics.drawDistance);
     _trapShown = false;
@@ -504,6 +507,10 @@ void Trigger::setMineRemovalFromFade(uint32_t fadeMilliseconds) {
 }
 
 std::shared_ptr<ModelSceneNode> Trigger::releaseTrapModel() {
+    // A released model outlives the mine, so it no longer names it.
+    if (_trapModel) {
+        _trapModel->clearUser();
+    }
     return std::exchange(_trapModel, nullptr);
 }
 
@@ -548,6 +555,7 @@ void Trigger::updateTrapPresentation() {
         return;
     }
     _trapShown = shown;
+    _trapModel->setPickable(shown);
     _trapModel->playAnimation(
         _services.game.animations.getNameById(shown ? kTrapShownAnimation : kTrapHiddenAnimation),
         nullptr,

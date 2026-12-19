@@ -53,7 +53,7 @@ int ScriptRunner::run(const std::string &resRef, const std::vector<Argument> &ar
     }
     auto program = _scripts.get(resRef);
     if (!program)
-        return -1;
+        return 0;
     auto *routines = routinesFor(*program);
     if (!routines) {
         return -1;
@@ -156,7 +156,7 @@ void ScriptRunner::dropStoppedRuns() {
     if (_stopped.empty()) {
         return;
     }
-    warn(str(boost::format("Script runner: %d waiting runs dropped, the run they were started from having halted") % _stopped.size()));
+    warn(str(boost::format("Script runner: %d waiting runs dropped, the run they were started from having halted") % _stopped.size()), LogChannel::Script);
     _stopped.clear();
     *_yield = false;
 }

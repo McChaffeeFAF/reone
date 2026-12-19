@@ -36,14 +36,24 @@ public:
     void drawBillboard(Texture &, const glm::vec4 &, const glm::mat4 &, const glm::mat4 &, std::optional<float>) override {}
     void drawParticles(Texture &, FaceCullMode, bool, float, const glm::ivec2 &, const std::vector<ParticleInstance> &) override {}
     void drawProjectedBeam(Mesh &, const glm::mat4 &, const glm::mat4 &, const glm::vec4 &) override {}
-    void drawGrass(float, float, Texture &, std::optional<std::reference_wrapper<Texture>> &, const std::vector<GrassInstance> &) override {}
+    void drawGrass(float, float, const glm::vec3 &, bool, Texture &, std::optional<std::reference_wrapper<Texture>> &, const std::vector<GrassInstance> &) override {}
     void drawAABB(const std::vector<glm::vec4> &) override {}
     void drawImage(Texture &, const glm::ivec2 &position, const glm::ivec2 &size, glm::vec4, glm::mat3x4, ImageAlphaMode, int) override {
         positions.push_back(position);
         sizes.push_back(size);
     }
     void drawQuad(const glm::ivec2 &, const glm::ivec2 &, glm::vec4) override {}
+    // Each run of pieces is kept whole, and its pieces are recorded as
+    // drawImage records an image.
+    void drawImages(Texture *, const std::vector<ImageQuad> &quads, glm::vec4, ImageAlphaMode, int) override {
+        batches.push_back(quads);
+        for (const auto &quad : quads) {
+            positions.push_back(quad.position);
+            sizes.push_back(quad.size);
+        }
+    }
 
+    std::vector<std::vector<ImageQuad>> batches;
     std::vector<glm::ivec2> positions;
     std::vector<glm::ivec2> sizes;
 };
@@ -71,6 +81,7 @@ TEST(ControlBorder, an_oversized_fill_only_border_fills_the_whole_control) {
     RecordingRenderPass pass;
     control.render({640, 480}, {3, 4}, pass);
 
+    ASSERT_EQ(1u, pass.batches.size());
     ASSERT_EQ(1u, pass.positions.size());
     EXPECT_EQ(glm::ivec2(13, 24), pass.positions.front());
     EXPECT_EQ(glm::ivec2(24, 28), pass.sizes.front());

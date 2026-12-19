@@ -54,13 +54,27 @@ public:
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;
+    /** The menu and the page shown hover what is under the pointer. */
+    void hoverOnOpening(glm::ivec2 pointer) override;
 
-    void openEquipment();
+    /** The page shown; TSL's messages show as the journal's page. */
+    InGameMenuTab activeTab() const;
+
+    /** Whether the menu has a page for \p tab: KotOR has no party selection. */
+    bool offers(InGameMenuTab tab) const;
+    /** Opens the page of \p tab, one the menu offers. */
+    void open(InGameMenuTab tab);
+    /** Opens the equipment page with its item list open. */
+    void openEquipmentItems();
+
+    std::shared_ptr<gui::Button> getBtnChange2();
+    std::shared_ptr<gui::Button> getBtnChange3();
     /**
      * The menu leaves its tab for \p next (None when the menu closes): the
      * equipment screen ends its session, and what the inventory and the
-     * journal showed as new and the player looked at is no longer new. A tab
-     * opened again is not left.
+     * journal showed as new and the player looked at is no longer new. A page
+     * opened again is not left: in TSL the journal stays as its messages
+     * open.
      */
     void leaveTab(InGameMenuTab next);
     /** The roster index of the companion the equipment screen browses; -1 for the player or when it browses none. */
@@ -68,37 +82,38 @@ public:
     /** The character the equipment screen shows: the browsed roster member, or else the leader. */
     std::shared_ptr<Creature> equipmentCharacter() const;
 
-    void openEquipmentItems();
-    void openInventory();
-    void openCharacter();
-    void openAbilities();
-    void openPartySelection();
+    /**
+     * Moves the shown menu to the page of \p tab, as its page button does:
+     * the page shown already changes nothing (TSL's messages show as the
+     * journal's page); another page opens, the page
+     * bar's keyboard enters its button with the sound of entering it, the
+     * page hovers what is under the pointer and the page-change script runs.
+     */
+    void navigate(InGameMenuTab tab);
+
     /** Whether this layout has a Party tab (K2's menu bar; K1's menu has none). */
     bool hasPartySelection() const { return static_cast<bool>(_partySelect); }
     /** The map tab's menu (harness: its buttons pressed as clicks). */
     MapMenu *mapMenu() { return _map.get(); }
-    void openMessages();
-    void openJournal();
-    void openMap();
-    void openOptions();
-
-    /** The page shown, or None before any page is open. */
-    InGameMenuTab activeTab() const;
-
     OptionsMenu *optionsMenu() const { return _options.get(); }
     /** The options page's co-op join box takes typing while it is open. */
     bool wantsTextInput() const override { return _options && _options->wantsTextInput(); }
     /** Harness (guiclick / guidump): the open tab's own page, or null. */
     PresentationGUI *activeTabPage() const;
 
-    std::shared_ptr<gui::Button> getBtnChange2();
-    std::shared_ptr<gui::Button> getBtnChange3();
-
-    /** The tab the menu shows; None before the menu is initialized. */
-
 private:
     /** End the equipment screen's session and forget the character it browsed. */
     void closeEquipment();
+
+    void openEquipment();
+    void openInventory();
+    void openCharacter();
+    void openAbilities();
+    void openPartySelection();
+    void openMessages();
+    void openJournal();
+    void openMap();
+    void openOptions();
 
     std::unique_ptr<InGameMenuHost> _host;
     /** The equipment screen's session is open. */
@@ -114,9 +129,14 @@ private:
     std::shared_ptr<OptionsMenu> _options;
 
     InGameMenuFooter footer() const;
-    void navigate(InGameMenuTab tab);
-    /** Hands control to a party member; a screen that shows the leader then shows them. */
-    void changeCharacter(int member);
+    /** The page \p tab shows: TSL's messages show as the journal's page. */
+    InGameMenuTab pageOf(InGameMenuTab tab) const;
+    /**
+     * TSL's footer portrait buttons: control goes to the member at party
+     * place \p place; the party selection tab refuses.
+     * @return whether another member now leads
+     */
+    bool changeCharacterFromFooter(int place);
 
     void loadCharacter();
     void loadEquipment();

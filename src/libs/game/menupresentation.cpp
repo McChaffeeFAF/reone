@@ -43,7 +43,6 @@ const std::string kMusicVolumeKey {"musicvol"};
 const std::string kVoiceVolumeKey {"voicevol"};
 const std::string kSoundVolumeKey {"soundvol"};
 const std::string kMovieVolumeKey {"movievol"};
-const std::string kForceSoftwareKey {"forcesoftware"};
 const std::string kShadowsKey {"shadows"};
 const std::string kSoftShadowsKey {"softshadows"};
 const std::string kGrassKey {"grass"};
@@ -55,7 +54,7 @@ const std::string kRefreshRateKey {"refresh"};
 const std::string kTextureQualityKey {"texquality"};
 const std::string kAnisotropicFilteringKey {"anisofilter"};
 const std::string kGUIScaleKey {"guiscale"};
-const std::string kEAXLevelKey {"eaxlevel"};
+const std::string kEnvironmentalEffectsKey {"enveffects"};
 const std::string kBrightnessKey {"brightness"};
 const std::string kForceSpeedKey {"forcespeed"};
 
@@ -104,7 +103,7 @@ const std::array<std::pair<std::string_view, bool AutoPauseOptions::*>, 6> kAuto
     {"New Target Selected", &AutoPauseOptions::newTargetSelected},
 }};
 
-const std::array<std::pair<std::string_view, Keybind KeybindOptions::*>, 15> kKeybindOptionsKeys {{
+const std::array<std::pair<std::string_view, Keybind KeybindOptions::*>, 22> kKeybindOptionsKeys {{
     {"moveForward", &KeybindOptions::moveForward},
     {"moveBackward", &KeybindOptions::moveBackward},
     {"moveLeft", &KeybindOptions::moveLeft},
@@ -120,6 +119,13 @@ const std::array<std::pair<std::string_view, Keybind KeybindOptions::*>, 15> kKe
     {"cancelCombat", &KeybindOptions::cancelCombat},
     {"defaultAction", &KeybindOptions::defaultAction},
     {"pause", &KeybindOptions::pause},
+    {"targetLeftAction", &KeybindOptions::targetLeftAction},
+    {"targetMiddleAction", &KeybindOptions::targetMiddleAction},
+    {"targetRightAction", &KeybindOptions::targetRightAction},
+    {"personalPowerAction", &KeybindOptions::personalPowerAction},
+    {"personalMedicalAction", &KeybindOptions::personalMedicalAction},
+    {"personalOtherAction", &KeybindOptions::personalOtherAction},
+    {"personalMinesAction", &KeybindOptions::personalMinesAction},
 }};
 
 std::string trim(const std::string &s) {
@@ -187,16 +193,6 @@ public:
         return result;
     }
 
-    bool exists(const std::string &section) const {
-        for (const auto &line : _lines) {
-            if (auto header = sectionHeader(line)) {
-                if (header == section)
-                    return true;
-            }
-        }
-        return false;
-    }
-
     /** The whole number of a key in a section, as last set there; none when the key is absent or holds no number. */
     std::optional<int> number(const std::string &section, const std::string &key) const {
         return lastValue<int>(section, key);
@@ -237,15 +233,14 @@ public:
     }
 
     std::optional<Keybind> keybind(const std::string &section, const std::string &keyPrefix) const {
-        auto value = Keybind();
-
-        if (exists(section)) {
-            value.keyCode = static_cast<input::KeyCode>(number(section, str(boost::format("%sKeyCode") % keyPrefix)).value_or(0));
-            value.keyCodeAlt = static_cast<input::KeyCode>(number(section, str(boost::format("%sKeyCodeAlt") % keyPrefix)).value_or(0));
-        } else {
+        // A bind the section does not name keeps its default.
+        auto keyCode = number(section, str(boost::format("%sKeyCode") % keyPrefix));
+        if (!keyCode) {
             return std::nullopt;
         }
-
+        auto value = Keybind();
+        value.keyCode = static_cast<input::KeyCode>(*keyCode);
+        value.keyCodeAlt = static_cast<input::KeyCode>(number(section, str(boost::format("%sKeyCodeAlt") % keyPrefix)).value_or(0));
         return value;
     }
 
@@ -560,8 +555,7 @@ void saveSoundOptions(const std::filesystem::path &path, const audio::AudioOptio
                                      {kVoiceVolumeKey, options.voiceVolume},
                                      {kSoundVolumeKey, options.soundVolume},
                                      {kMovieVolumeKey, options.movieVolume},
-                                     {kForceSoftwareKey, options.forceSoftware ? 1 : 0},
-                                     {kEAXLevelKey, options.eaxLevel},
+                                     {kEnvironmentalEffectsKey, options.environmentalEffects ? 1 : 0},
                                  });
     configuration.write(path);
 }

@@ -42,8 +42,10 @@ public:
     }
 
     void onGUILoaded() override;
-    void resetFilter();
+    /** TSL's messages close on Escape, back to the journal, without a sound. */
+    bool handle(const input::Event &event) override;
 
+    /** Fills the logs, showing the list last shown. */
     void refresh();
 
     /** The log split for the Messages lists (k1hud_parity_2.md, follow-up). */
@@ -56,13 +58,6 @@ public:
     static Split split(const std::deque<MessageLog::Entry> &entries);
 
 private:
-    enum class Filter {
-        Dialog,
-        Feedback,
-        Combat,
-        Effects,
-    };
-
     struct Controls {
         std::shared_ptr<gui::Button> BTN_COMBAT;
         std::shared_ptr<gui::Button> BTN_DIALOG;
@@ -88,14 +83,23 @@ private:
     };
 
     Controls _controls;
-    bool _showingFeedback {false};
-    Filter _filter {Filter::Dialog};
 
+    void onClick(const std::string &control) override;
+    /** The Back button, and TSL's Escape, leave the messages. */
+    void leave();
+    /**
+     * Sets up a list's rows: as high as their text in the hilight's frame,
+     * without icon squares, the selected one hilighted. A log's selection
+     * moves on a click, the effects lists' under the pointer.
+     */
+    void setUpList(gui::ListBox &list, bool log);
+    /** Fills the effects page from the leader's effect icons. */
+    void refreshEffects();
     void showDialogMessages();
     void showFeedbackMessages();
     void toggleMessages();
     void refreshFilterVisibility();
-    void setFilter(Filter filter);
+    void setFilter(MessageLog::ShownList list);
 
     void bindControls() {
         _controls.BTN_COMBAT = findControl<gui::Button>("BTN_COMBAT");

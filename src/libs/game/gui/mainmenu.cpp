@@ -18,6 +18,8 @@
 #include "reone/game/gui/mainmenu.h"
 
 #include <algorithm>
+#include <array>
+#include <string_view>
 
 #include <boost/format.hpp>
 
@@ -74,18 +76,18 @@ namespace reone {
 
 namespace game {
 
-// Both games' menu scenes are framed by their camerahook through a 22.726
-// degree vertical field of view. KotOR's mainmenu model is laid out for it:
-// its backdrop plane, about 12 units behind the hook and 4.8 tall, fills the
-// view's height, and a wider plane a mod puts there fills a wider screen.
-static constexpr float kMenuVerticalFov = 22.7259998f;
-static constexpr float kMenuClipPlaneNear = 0.1f;
-static constexpr float kMenuClipPlaneFar = 10000.0f;
+// The 3D view's model loops this animation from this many seconds in.
+static constexpr char kViewAnimation[] = "default";
+static constexpr float kViewAnimationStart = 1.0f;
 
 // KotOR's movie list opens with a row that runs the credits, to their music.
 static constexpr char kCreditsRow[] = "credits";
 static constexpr char kCreditsMusic[] = "credits";
 static constexpr int kCreditsStrRef = 47918;
+
+// Each movie's row is this high in both games, and each song's in TSL.
+static constexpr int kMovieRowHeight = 56;
+static constexpr int kSongRowHeight = 36;
 
 // A click on Next is not answered again for a second; a stopped song fades
 // out over half a second.
@@ -267,9 +269,32 @@ void MainMenu::openLoadGame(Campaign campaign) {
     }
 }
 
+// KotOR shows a button's text in its blue; TSL's buttons keep the colours
+// their layout gives them, as do KotOR's hilights.
 void MainMenu::setButtonColors(Control &control) {
-    control.setTextColor(_baseColor);
-    control.setHilightColor(_hilightColor);
+    if (!_game.isTSL()) {
+        control.setTextColor(kK1ColorBlue);
+    }
+}
+
+static AnimationProperties viewAnimationProperties() {
+    auto properties = AnimationProperties::fromFlags(AnimationFlags::loop);
+    properties.startTime = kViewAnimationStart;
+    return properties;
+}
+
+// A menu scene sees through the GUI view angle, in the GUI room, and opens with
+// its particles already running.
+SceneInitializer MainMenu::newViewInitializer(ISceneGraph &sceneGraph) const {
+    const Control::Extent &extent = _controls.LBL_3DVIEW->extent();
+    SceneInitializer initializer {sceneGraph};
+    initializer
+        .aspect(extent.width / static_cast<float>(extent.height))
+        .depth(kGUIViewClipNear, kGUIViewClipFar)
+        .perspective(glm::radians(kGUIViewAngle))
+        .room(newGUIRoom(sceneGraph, _services.resource.models))
+        .prewarmEmitters();
+    return initializer;
 }
 
 void MainMenu::setup3DView() {
@@ -282,17 +307,19 @@ void MainMenu::setup3DView() {
         return;
     }
 
+    // The menu's scene is framed by its model's camerahook.
     auto &sceneGraph = _services.scene.graphs.get(kSceneMainMenu);
-    const Control::Extent &extent = _controls.LBL_3DVIEW->extent();
-    float aspect = extent.width / static_cast<float>(extent.height);
-
-    SceneInitializer(sceneGraph)
-        .aspect(aspect)
-        .depth(kMenuClipPlaneNear, kMenuClipPlaneFar)
-        .perspective(glm::radians(kMenuVerticalFov))
-        .modelSupplier(bind(&MainMenu::getKotorModel, this, std::placeholders::_1))
+    std::shared_ptr<ModelSceneNode> model;
+    newViewInitializer(sceneGraph)
+        .modelSupplier([this, &model](ISceneGraph &graph) {
+            model = getKotorModel(graph);
+            return model;
+        })
         .cameraFromModelNode("camerahook")
         .invoke();
+    if (model) {
+        model->playAnimation(kViewAnimation, nullptr, viewAnimationProperties());
+    }
 
     _controls.LBL_3DVIEW->setSceneName(kSceneMainMenu);
 }
@@ -324,23 +351,13 @@ void MainMenu::refreshScene() {
     _services.scene.graphs.reset(kSceneMainMenu);
     auto &sceneGraph = _services.scene.graphs.get(kSceneMainMenu);
     const auto &state = _game.options().game.menuPresentation;
-    const auto &extent = _controls.LBL_3DVIEW->extent();
     auto model = _services.resource.models.get(state.modelResRef(true));
     if (!model) return;
     auto environment = sceneGraph.newModel(model, ModelUsage::GUI);
     if (!environment) return;
-    SceneInitializer initializer {sceneGraph};
-    initializer
-        .aspect(extent.width / static_cast<float>(extent.height))
-        .depth(kMenuClipPlaneNear, kMenuClipPlaneFar)
-        .perspective(glm::radians(kMenuVerticalFov))
-        .modelScale(1.0f)
-        .prewarmEmitters()
-        .modelSupplier([environment](ISceneGraph &) { return environment; });
-    if (auto room = _services.resource.models.get("gui3d_room")) {
-        initializer.room(sceneGraph.newModel(room, ModelUsage::Room));
-    }
-    initializer.invoke();
+    newViewInitializer(sceneGraph)
+        .modelSupplier([environment](ISceneGraph &) { return environment; })
+        .invoke();
     // mainmenu03 also has a character-local camerahook. Select the scene's
     // direct child by number, avoiding the duplicate-name lookup entirely.
     if (auto camera = sceneGraph.camera()) {
@@ -351,7 +368,7 @@ void MainMenu::refreshScene() {
             }
         }
     }
-    environment->playAnimation("default", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
+    environment->playAnimation(kViewAnimation, nullptr, viewAnimationProperties());
     _controls.LBL_3DVIEW->setSceneName(kSceneMainMenu);
 
     if (MenuPresentation::validateSelector(state.selector) == 4 && state.leader) {
@@ -428,9 +445,10 @@ bool MainMenu::handle(const input::Event &event) {
     // Any input holds off the idle theme rotation.
     _themeFade.resetIdle();
     // Upstream: an open page (movies, music) takes every input; Escape
-    // closes it as Close does.
+    // closes it with a click, as Back does.
     if (_page) {
         if (event.type == input::EventType::KeyDown && event.key.code == input::KeyCode::Escape) {
+            playClickSound();
             closePage();
             return true;
         }
@@ -445,6 +463,15 @@ bool MainMenu::handle(const input::Event &event) {
         return _coopMenu->handle(event);
     }
     return GameGUI::handle(event);
+}
+
+void MainMenu::onClick(const std::string &control) {
+    static constexpr std::array<std::string_view, 4> kSilentMusicButtons {"BTN_PLAY", "BTN_LOOP", "BTN_STOP", "BTN_NEXT"};
+    if (_page && _page == _musicGUI.get() &&
+        std::find(kSilentMusicButtons.begin(), kSilentMusicButtons.end(), control) != kSilentMusicButtons.end()) {
+        return;
+    }
+    GameGUI::onClick(control);
 }
 
 void MainMenu::update(float dt) {
@@ -811,7 +838,20 @@ void MainMenu::loadMoviesPage() {
         controls.LBL_UNLOCKED_VALUE = std::static_pointer_cast<Label>(find("LBL_UNLOCKED_VALUE"));
         fillK2SectionStrip(controls.LBL_BAR1, controls.LBL_BAR2);
     }
-    useK1ListEntryColors(controls.LB_MOVIES->protoItem());
+    // A movie's row is framed in KotOR's blue and lit yellow, or in TSL's
+    // green, lit in its highlight colour and written in its text colour; the
+    // light pulses, its fill too in TSL.
+    auto &proto = controls.LB_MOVIES->protoItem();
+    if (_game.isTSL()) {
+        proto.setBorderColor(kTSLColorNewGreen);
+        proto.setHilightColor(kTSLColorNewHighlight);
+        proto.setTextColor(kTSLColorNewText);
+    } else {
+        proto.setBorderColor(kK1ColorBlue);
+        proto.setHilightColor(kK1ColorYellow);
+    }
+    proto.setHilightPulsing(true, _game.isTSL());
+    controls.LB_MOVIES->setItemAuthoredHeight(kMovieRowHeight);
 
     controls.LB_MOVIES->setOnItemClick([this](const std::string &name) {
         if (!_game.isTSL() && name == kCreditsRow) {
@@ -823,15 +863,23 @@ void MainMenu::loadMoviesPage() {
     controls.BTN_BACK->setOnClick([this]() {
         closePage();
     });
+    // The page's rows and Back sound as the menu's buttons do. Back never
+    // takes the keyboard from the list.
+    controls.BTN_BACK->setTakesKeyboardOnHover(false);
+    _moviesGUI->setEventListener(*this);
 }
 
 // The list offers each movie of the game that the movie table names, and that
 // the table always shows or the player has seen, in the table's order and
 // otherwise by name. A row without a name in the table is captioned with the
-// movie's own.
+// movie's own. TSL counts the movies offered against every movie the game
+// has.
 void MainMenu::openMovies() {
     auto &list = *_movieControls.LB_MOVIES;
     list.clearItems();
+    // The list holds the keyboard from the start, with no row selected:
+    // Up or Down selects the first.
+    _moviesGUI->setActiveControl(list);
 
     auto table = _services.resource.twoDas.get("movies");
     const auto &shown = _game.options().game.moviesShown;
@@ -861,7 +909,7 @@ void MainMenu::openMovies() {
         list.addItem(std::move(credits));
     } else {
         _movieControls.LBL_UNLOCKED_VALUE->setTextMessage(
-            str(boost::format("%d / %d") % rows.size() % table->getRowCount()));
+            str(boost::format("%d / %d") % rows.size() % _services.resource.movies.names().size()));
     }
     for (auto &[order, item] : rows) {
         list.addItem(std::move(item));
@@ -885,8 +933,14 @@ void MainMenu::loadMusicPage() {
     controls.LB_MUSIC = std::static_pointer_cast<ListBox>(find("LB_MUSIC"));
     controls.SLI_VOLUME = std::static_pointer_cast<Slider>(find("SLI_VOLUME"));
     fillK2SectionStrip(controls.LBL_BAR1, controls.LBL_BAR2);
-    // A click chooses a song; Play plays it.
-    controls.LB_MUSIC->setSelectionMode(ListBox::SelectionMode::OnClick);
+    // The song under the pointer is the chosen one, and a click on a song, or
+    // Return, plays it, as Play does. Each song's row is a song row high.
+    controls.LB_MUSIC->setSelectionMode(ListBox::SelectionMode::OnHover);
+    controls.LB_MUSIC->setItemAuthoredHeight(kSongRowHeight);
+    controls.LB_MUSIC->setOnItemClick([this](const std::string &tag) {
+        chooseSong(std::stoi(tag));
+        playChosenSong();
+    });
 
     controls.BTN_PLAY->setOnClick([this]() {
         playChosenSong();
@@ -914,6 +968,17 @@ void MainMenu::loadMusicPage() {
     controls.SLI_VOLUME->setOnValueChanged([this](int volume) {
         _services.audio.mixer.setVolume(AudioType::Music, volume);
     });
+    // The volume's thumb pulses while the pointer or the keyboard is on it.
+    controls.SLI_VOLUME->setOnSelectionChanged([slider = controls.SLI_VOLUME.get()](bool selected) {
+        slider->setThumbPulsing(selected);
+    });
+    // The page's buttons and songs sound as the pointer reaches them, and a
+    // song and Back click as they are clicked; Play, Loop, Stop and Next make
+    // no click. The buttons never take the keyboard from the list.
+    for (const auto &button : {controls.BTN_PLAY, controls.BTN_LOOP, controls.BTN_STOP, controls.BTN_NEXT, controls.BTN_BACK}) {
+        button->setTakesKeyboardOnHover(false);
+    }
+    _musicGUI->setEventListener(*this);
 }
 
 // The list offers every song of the music table whose planet is open; the
@@ -922,6 +987,9 @@ void MainMenu::openMusic() {
     auto &list = *_musicControls.LB_MUSIC;
     list.clearItems();
     _songs.clear();
+    // The list holds the keyboard from the start, with no song chosen: Up or
+    // Down chooses the first.
+    _musicGUI->setActiveControl(list);
 
     auto table = _services.resource.twoDas.get("musictable");
     const int open = _game.options().game.unlockedPlanetSongs | 1;
@@ -947,15 +1015,20 @@ void MainMenu::openMusic() {
     _musicControls.LBL_TRACKNUM->setTextMessage("");
     _optionsMusicVolume = _game.options().audio.musicVolume;
     _musicControls.SLI_VOLUME->setValue(_optionsMusicVolume);
-    if (!_songs.empty()) {
-        list.setSelectedItemIndex(0);
-        chooseSong(0);
-    }
+    // The page opens with no song chosen.
+    list.clearSelection();
     openPage(*_musicGUI);
 }
 
+// The chosen song's row is framed and written in the bonus colour, and the
+// one chosen before it gets the list's colours back.
 void MainMenu::chooseSong(int row) {
+    auto &list = *_musicControls.LB_MUSIC;
+    if (_chosenSong >= 0 && _chosenSong < list.getItemCount()) {
+        list.setItemColors(_chosenSong, std::nullopt, std::nullopt);
+    }
     _chosenSong = row;
+    list.setItemColors(row, kTSLColorBonus, kTSLColorBonus);
     _musicControls.LBL_TRACKNUM->setTextMessage(str(boost::format("%d/%d") % (row + 1) % _songs.size()));
 }
 

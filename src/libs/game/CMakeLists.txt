@@ -230,6 +230,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/chargen/iconselection.h
     ${GAME_INCLUDE_DIR}/gui/chargen/levelup.h
     ${GAME_INCLUDE_DIR}/gui/chargen/nameentry.h
+    ${GAME_INCLUDE_DIR}/gui/chargen/panel.h
     ${GAME_INCLUDE_DIR}/gui/chargen/portraitselect.h
     ${GAME_INCLUDE_DIR}/gui/chargen/powers.h
     ${GAME_INCLUDE_DIR}/gui/chargen/prestige.h
@@ -324,6 +325,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/generated/upgradeitems.h
     ${GAME_INCLUDE_DIR}/gui/generated/upgradesel.h
     ${GAME_INCLUDE_DIR}/gui/hud.h
+    ${GAME_INCLUDE_DIR}/gui/idlecycle.h
     ${GAME_INCLUDE_DIR}/gui/k1hudcontrols.h
     ${GAME_INCLUDE_DIR}/gui/ingamehost.h
     ${GAME_INCLUDE_DIR}/gui/ingame.h
@@ -342,8 +344,10 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/map.h
     ${GAME_INCLUDE_DIR}/gui/partyselect.h
     ${GAME_INCLUDE_DIR}/gui/pazaak.h
+    ${GAME_INCLUDE_DIR}/gui/portraitmarks.h
     ${GAME_INCLUDE_DIR}/gui/saveload.h
     ${GAME_INCLUDE_DIR}/gui/selectoverlay.h
+    ${GAME_INCLUDE_DIR}/gui/skillinfobox.h
     ${GAME_INCLUDE_DIR}/gui/sounds.h
     ${GAME_INCLUDE_DIR}/gui/statussummary.h
     ${GAME_INCLUDE_DIR}/gui/store.h
@@ -506,6 +510,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/chargen/iconselection.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/levelup.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/nameentry.cpp
+    ${GAME_SOURCE_DIR}/gui/chargen/panel.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/portraitselect.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/powers.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/prestige.cpp
@@ -536,6 +541,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/hud.cpp
     ${GAME_SOURCE_DIR}/gui/hudchat.cpp
     ${GAME_SOURCE_DIR}/gui/hudcoop.cpp
+    ${GAME_SOURCE_DIR}/gui/idlecycle.cpp
     ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
     ${GAME_SOURCE_DIR}/returntrip.cpp
     ${GAME_SOURCE_DIR}/stealth.cpp
@@ -558,8 +564,10 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/map.cpp
     ${GAME_SOURCE_DIR}/gui/partyselect.cpp
     ${GAME_SOURCE_DIR}/gui/pazaak.cpp
+    ${GAME_SOURCE_DIR}/gui/portraitmarks.cpp
     ${GAME_SOURCE_DIR}/gui/saveload.cpp
     ${GAME_SOURCE_DIR}/gui/selectoverlay.cpp
+    ${GAME_SOURCE_DIR}/gui/skillinfobox.cpp
     ${GAME_SOURCE_DIR}/gui/sounds.cpp
     ${GAME_SOURCE_DIR}/gui/statussummary.cpp
     ${GAME_SOURCE_DIR}/gui/store.cpp

@@ -27,7 +27,7 @@
 #include "reone/graphics/uniforms.h"
 #include "reone/scene/render/pass/pbr.h"
 #include "reone/system/checkutil.h"
-#include "reone/system/randomutil.h"
+#include "reone/system/profilezone.h"
 #include "reone/system/threadutil.h"
 
 using namespace reone::graphics;
@@ -44,6 +44,7 @@ static constexpr float kSSRPixelStride = 4.0f;
 static constexpr float kSSRMaxSteps = 64.0f;
 
 void PBRRenderPipeline::init() {
+    R_PROFILE_ZONE("PBRRenderPipeline::init");
     checkThat(!_inited, "Pipeline already initialized");
     checkMainThread();
 
@@ -125,7 +126,8 @@ void PBRRenderPipeline::initRenderTargets() {
         "point_light_shadows_color",
         TextureType::TwoDimArray,
         getTextureProperties(TextureUsage::DepthBuffer));
-    _targets.dbDirectionalLightShadows->clear(_options.shadowResolution, _options.shadowResolution, PixelFormat::Depth32F, kNumShadowCascades);
+    // The shadow maps take their full size on the first shadow pass.
+    _targets.dbDirectionalLightShadows->clear(1, 1, PixelFormat::Depth32F, kNumShadowCascades);
     _targets.dbDirectionalLightShadows->init();
 
     _targets.fbDirLightShadows = std::make_shared<Framebuffer>();
@@ -138,7 +140,7 @@ void PBRRenderPipeline::initRenderTargets() {
         "directional_light_shadows_color",
         TextureType::CubeMap,
         getTextureProperties(TextureUsage::DepthBuffer));
-    _targets.dbPointLightShadows->clear(_options.shadowResolution, _options.shadowResolution, PixelFormat::Depth32F);
+    _targets.dbPointLightShadows->clear(1, 1, PixelFormat::Depth32F);
     _targets.dbPointLightShadows->init();
 
     _targets.fbPointLightShadows = std::make_shared<Framebuffer>();
@@ -229,9 +231,18 @@ void PBRRenderPipeline::initRenderTargets() {
     _targets.cbTransparentGeometry2->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA16F);
     _targets.cbTransparentGeometry2->init();
 
+    _targets.cbTransparentGeometryAdditive = std::make_unique<Texture>(
+        "transparent_geometry_additive",
+        TextureType::TwoDim,
+        getTextureProperties(TextureUsage::ColorBuffer));
+    _targets.cbTransparentGeometryAdditive->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA16F);
+    _targets.cbTransparentGeometryAdditive->init();
+
     _targets.fbTransparentGeometry = std::make_shared<Framebuffer>();
     _targets.fbTransparentGeometry->attachColorsDepth(
-        {_targets.cbTransparentGeometry1, _targets.cbTransparentGeometry2},
+        {_targets.cbTransparentGeometry1,
+         _targets.cbTransparentGeometry2,
+         _targets.cbTransparentGeometryAdditive},
         _targets.dbCommon);
     _targets.fbTransparentGeometry->init();
 
@@ -281,10 +292,17 @@ void PBRRenderPipeline::initRenderTargets() {
 
 void PBRRenderPipeline::initSSAOSamples() {
     _uniforms.setScreenEffect([](auto &screenEffect) {
+        // The kernel has a generator of its own, so every pipeline gets the
+        // same one and the shared random stream is left to particles and
+        // grass. The seed is arbitrary, but must differ from the noise
+        // texture's, or the two would share values.
+        std::mt19937 generator(2);
+        std::uniform_real_distribution<float> signedUnit(-1.0f, 1.0f);
+        std::uniform_real_distribution<float> unit(0.0f, 1.0f);
         for (int i = 0; i < kNumSSAOSamples; ++i) {
             float scale = i / static_cast<float>(kNumSSAOSamples);
             scale = glm::mix(0.1f, 1.0f, scale * scale);
-            auto sample = glm::vec3(cosmeticRandomFloat(-1.0f, 1.0f), cosmeticRandomFloat(-1.0f, 1.0f), cosmeticRandomFloat(0.0f, 1.0f));
+            auto sample = glm::vec3(signedUnit(generator), signedUnit(generator), unit(generator));
             sample = glm::normalize(sample);
             sample *= scale;
             screenEffect.ssaoSamples[i] = glm::vec4(std::move(sample), 0.0f);
@@ -440,6 +458,7 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
 }
 
 void PBRRenderPipeline::beginDirLightShadowsPass() {
+    fitShadowMap(*_targets.dbDirectionalLightShadows, TextureUnits::shadowMapArray);
     _context.pushViewport(glm::ivec4(0, 0, _options.shadowResolution, _options.shadowResolution));
     _context.bindDrawFramebuffer(*_targets.fbDirLightShadows);
     _context.clearDepth();
@@ -450,6 +469,7 @@ void PBRRenderPipeline::endDirLightShadowsPass() {
 }
 
 void PBRRenderPipeline::beginPointLightShadowsPass() {
+    fitShadowMap(*_targets.dbPointLightShadows, TextureUnits::shadowMapCube);
     _context.pushViewport(glm::ivec4(0, 0, _options.shadowResolution, _options.shadowResolution));
     _context.bindDrawFramebuffer(*_targets.fbPointLightShadows);
     _context.clearDepth();
@@ -540,7 +560,7 @@ void PBRRenderPipeline::combineOpaqueGeometry(const glm::vec3 &clearColor) {
 }
 
 void PBRRenderPipeline::beginTransparentGeometryPass() {
-    _context.bindDrawFramebuffer(*_targets.fbTransparentGeometry, {0, 1});
+    _context.bindDrawFramebuffer(*_targets.fbTransparentGeometry, {0, 1, 2});
     _context.clearColor({0.0f, 0.0f, 0.0f, 1.0f});
     _context.pushBlendMode(BlendMode::OIT_Transparent);
     _context.pushDepthMask(false);
@@ -558,6 +578,7 @@ void PBRRenderPipeline::blendTransparentGeometry() {
     _context.bindTexture(*_targets.cbDeferredOpaque2, TextureUnits::hilights);
     _context.bindTexture(*_targets.cbTransparentGeometry1, TextureUnits::oitAccum);
     _context.bindTexture(*_targets.cbTransparentGeometry2, TextureUnits::oitRevealage);
+    _context.bindTexture(*_targets.cbTransparentGeometryAdditive, TextureUnits::oitAdditive);
     _context.clearColorDepth();
     _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
 }

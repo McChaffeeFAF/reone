@@ -33,9 +33,6 @@
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/strings.h"
 
-using namespace reone::audio;
-
-using namespace reone::graphics;
 using namespace reone::gui;
 using namespace reone::resource;
 
@@ -43,19 +40,36 @@ namespace reone {
 
 namespace game {
 
+static constexpr int kCompletedQuestsStrRef = 32177;
+static constexpr int kActiveQuestsStrRef = 32178;
+static constexpr int kActiveQuestsByStrRef = 49145;
+static constexpr int kCompletedQuestsByStrRef = 49146;
+static constexpr int kSortStrRef = 42566;
+/** KotOR's names of the sorts, in Sort's order. */
+static constexpr std::array<int, Journal::kSortOrderCount> kSortStrRefs {32173, 32174, 32175, 32176};
+
+JournalMenu::Sort JournalMenu::nextSort(Sort sort) {
+    return static_cast<Sort>((static_cast<int>(sort) + 1) % static_cast<int>(kSortStrRefs.size()));
+}
+
 void JournalMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     bindControls();
+    // The buttons never take the keyboard from the quest list.
+    if (_game.isTSL()) {
+        followKeyboard(*_gui, {"BTN_SWAPTEXT", "BTN_EXIT", "BTN_FILTER_TIME", "BTN_FILTER_NAME", "BTN_FILTER_PLANET",
+                               "BTN_MESSAGES"});
+    } else {
+        followKeyboard(*_gui, {"BTN_QUESTITEMS", "BTN_SWAPTEXT", "BTN_SORT", "BTN_EXIT"});
+    }
 
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
-        useK2ShellTitle(_controls.LBL_TITLE);
         _controls.BTN_MESSAGES->setOnClick([this]() {
             _game.openInGameMenu(InGameMenuTab::Messages);
         });
-        _controls.BTN_FILTER_PRIORITY->setOnClick([this]() {
-            setSort(Sort::Priority);
-        });
+        // TSL offers no priority sort: its layout's button is not shown.
+        _controls.BTN_FILTER_PRIORITY->setVisible(false);
         _controls.BTN_FILTER_PLANET->setOnClick([this]() {
             setSort(Sort::Planet);
         });
@@ -73,15 +87,17 @@ void JournalMenu::onGUILoaded() {
         swapQuests();
     });
 
-    // KotOR's sort button steps to the next sort, from the last back to the
-    // first, and its quest items button opens the quest items panel.
+    // KotOR's sort button steps to the next sort, and its quest items button
+    // opens the quest items panel.
     if (!isTSL()) {
         loadQuestItemsPanel();
         _controls.BTN_QUESTITEMS->setOnClick([this]() {
             openQuestItemsPanel();
         });
+        // The next sort sounds as it is shown.
         _controls.BTN_SORT->setOnClick([this]() {
-            setSort(static_cast<Sort>((static_cast<int>(_sort) + 1) % (static_cast<int>(Sort::Planet) + 1)));
+            playEnterSound();
+            setSort(nextSort(_sort));
         });
     }
     updateListControls();
@@ -90,6 +106,8 @@ void JournalMenu::onGUILoaded() {
     // A quest's row pulses its hilight frame.
     _controls.LB_ITEMS->protoItem().setHilightPulsing(true, false);
     _controls.LB_ITEMS->setSelectionMode(ListBox::SelectionMode::OnClick);
+    // The rows are buttons: every release on one clicks.
+    _controls.LB_ITEMS->setClickOnRelease(true);
     _controls.LB_ITEMS->setOnItemClick([this](const std::string &plotId) {
         refreshEntryText(plotId);
     });
@@ -151,14 +169,8 @@ void JournalMenu::loadQuestItemsPanel() {
 
     // The rows are item entries, as in the inventory.
     auto &list = *controls.LB_ITEMS;
-    list.setRenderItemIconsForButtonProto(true);
     useItemEntryLayout(list);
     useK1ListEntryColors(list.protoItem());
-    list.setSelectionMode(ListBox::SelectionMode::OnClick);
-    // An item describes itself as it is chosen, by the pointer or the keys.
-    list.setOnItemClick([this](const std::string &) {
-        showQuestItemDescription(_questItemsControls.LB_ITEMS->selectedItemIndex());
-    });
     controls.LB_ITEM_DESCRIPTION->setProtoMatchContent(true);
     // Back never takes the keyboard from the item list.
     controls.BTN_BACK->setTakesKeyboardOnHover(false);
@@ -214,6 +226,16 @@ void JournalMenu::showQuestItemDescription(int row) {
     }
 }
 
+// The quest items panel's list, which shares its tag with the quest list,
+// follows the pointer; an item describes itself as the pointer or the keys
+// select it, while the panel covers the in-game menu.
+void JournalMenu::onEntered(const std::string &control) {
+    GameGUI::onEntered(control);
+    if (coversInGameMenu() && control == _questItemsControls.LB_ITEMS->tag()) {
+        showQuestItemDescription(_questItemsControls.LB_ITEMS->selectedItemIndex());
+    }
+}
+
 // The list holds the active quests or the completed ones, in the chosen sort;
 // quests that sort alike keep the newest first.
 void JournalMenu::refresh() {
@@ -228,22 +250,18 @@ void JournalMenu::refresh() {
         if (journal.isCompleted(it->plotId) != _showCompleted) {
             continue;
         }
-        std::string name(journal.getQuestName(it->plotId));
-        if (name.empty()) {
-            name = it->plotId;
-        }
-        // TSL resolves the tokens of quest names and entries as it lists them.
-        if (_game.isTSL()) {
-            name = _game.substituteLogTokens(std::move(name));
-        }
-        rows.push_back({&*it, journal.findCategory(it->plotId), std::move(name)});
+        rows.push_back({&*it, journal.findCategory(it->plotId), journal.getQuestName(it->plotId)});
     }
     sortRows(rows, _sort);
 
     for (auto &row : rows) {
         ListBox::Item item;
         item.tag = row.quest->plotId;
-        item.text = std::move(row.name);
+        item.text = row.name.empty() ? row.quest->plotId : std::move(row.name);
+        // TSL resolves the tokens of quest names and entries as it shows them.
+        if (_game.isTSL()) {
+            item.text = _game.substituteLogTokens(std::move(item.text));
+        }
         if (row.quest->unread) {
             useK1NewEntryStyle(item);
         }
@@ -283,8 +301,17 @@ void JournalMenu::sortRows(std::vector<Row> &rows, Sort sort) {
     }
 }
 
+void JournalMenu::open() {
+    Journal &journal = _game.journal();
+    _sort = journal.takeQuestChanged() ? Sort::OrderReceived : static_cast<Sort>(journal.sortOrder());
+    _showCompleted = journal.showsCompleted();
+    updateListControls();
+    refresh();
+}
+
 void JournalMenu::setSort(Sort sort) {
     _sort = sort;
+    _game.journal().setSortOrder(static_cast<int>(sort));
     updateListControls();
     refresh();
 }
@@ -292,21 +319,16 @@ void JournalMenu::setSort(Sort sort) {
 // The quests read so far stop being new as the list changes.
 void JournalMenu::swapQuests() {
     markReadQuestsSeen();
+    _game.journal().setSortOrder(static_cast<int>(_sort));
     _showCompleted = !_showCompleted;
+    _game.journal().setShowsCompleted(_showCompleted);
     updateListControls();
     refresh();
 }
 
-static constexpr int kCompletedQuestsStrRef = 32177;
-static constexpr int kActiveQuestsStrRef = 32178;
-static constexpr int kActiveQuestsByStrRef = 49145;
-static constexpr int kCompletedQuestsByStrRef = 49146;
-static constexpr int kSortStrRef = 42566;
-static constexpr std::array<int, 4> kSortStrRefs {32173, 32174, 32175, 32176};
-
 // KotOR titles the list with its sort and offers the other list and the next
 // sort on its buttons; the sequel names the list shown beside its sort
-// buttons, the chosen one in white.
+// buttons, the chosen one in the active entry's colour.
 void JournalMenu::updateListControls() {
     auto &strings = _services.resource.strings;
     // Ours: the presented layout decides (the K2 GUI profile shows K2's journal in K1).
@@ -314,18 +336,16 @@ void JournalMenu::updateListControls() {
         _controls.BTN_SWAPTEXT->setTextMessage(strings.getText(_showCompleted ? kCompletedQuestsByStrRef : kActiveQuestsByStrRef));
         updateK2FilterButton(_controls.BTN_FILTER_TIME, _sort == Sort::OrderReceived);
         updateK2FilterButton(_controls.BTN_FILTER_NAME, _sort == Sort::Name);
-        updateK2FilterButton(_controls.BTN_FILTER_PRIORITY, _sort == Sort::Priority);
         updateK2FilterButton(_controls.BTN_FILTER_PLANET, _sort == Sort::Planet);
         return;
     }
     const auto sortName = [&strings](Sort sort) {
         return strings.getText(kSortStrRefs[static_cast<int>(sort)]);
     };
-    const auto next = static_cast<Sort>((static_cast<int>(_sort) + 1) % static_cast<int>(kSortStrRefs.size()));
     _controls.LBL_TITLE->setTextMessage(
         strings.getText(_showCompleted ? kCompletedQuestsStrRef : kActiveQuestsStrRef) + " - " + sortName(_sort));
     _controls.BTN_SWAPTEXT->setTextMessage(strings.getText(_showCompleted ? kActiveQuestsStrRef : kCompletedQuestsStrRef));
-    _controls.BTN_SORT->setTextMessage(strings.getText(kSortStrRef) + " " + sortName(next));
+    _controls.BTN_SORT->setTextMessage(strings.getText(kSortStrRef) + " " + sortName(nextSort(_sort)));
 }
 
 // A new quest read in the journal shows as new until another is read, and

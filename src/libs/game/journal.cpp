@@ -18,6 +18,7 @@
 #include "reone/game/journal.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <boost/algorithm/string/predicate.hpp>
 
@@ -95,6 +96,7 @@ void Journal::reset() {
     _quests.clear();
     _jrl.categories.clear();
     _loaded = false;
+    _questChanged = false;
 }
 
 void Journal::ensureLoaded() {
@@ -105,7 +107,7 @@ void Journal::ensureLoaded() {
 
     std::shared_ptr<Gff> jrl(_gffs.get(kGlobalJournalResRef, ResType::Jrl));
     if (!jrl) {
-        warn("Journal: global journal resource not found");
+        warn("Journal: global journal resource not found", LogChannel::Resources);
         return;
     }
     _jrl = parseJRL(*jrl);
@@ -118,6 +120,19 @@ Journal::Quest *Journal::findQuest(const std::string &plotId) {
         }
     }
     return nullptr;
+}
+
+int Journal::questXP(const std::string &plotId) {
+    if (plotId.empty()) {
+        return 0;
+    }
+    ensureLoaded();
+    for (const auto &category : _jrl.categories) {
+        if (category.tag == plotId) {
+            return static_cast<int>(category.xp);
+        }
+    }
+    return 0;
 }
 
 const JRL::Category *Journal::findCategory(const std::string &plotId) {
@@ -147,33 +162,34 @@ bool Journal::addEntry(const std::string &plotId, int state, bool allowOverrideH
     if (plotId.empty()) {
         return false;
     }
+    Quest *quest = findQuest(plotId);
+    const int previousState = quest ? quest->state : 0;
+    if (state < 0 || (state <= previousState && !allowOverrideHigher)) {
+        return false;
+    }
     const JRL::Category *category = findCategory(plotId);
     const JRL::Entry *entry = category ? findEntry(plotId, state) : nullptr;
     if (!category) {
-        warn("Journal: plot ID not found in global journal: " + plotId);
+        warn("Journal: plot ID not found in global journal: " + plotId, LogChannel::Game);
     } else if (!entry) {
-        warn(str(boost::format("Journal: entry %d not found in category '%s'") % state % plotId));
+        warn(str(boost::format("Journal: entry %d not found in category '%s'") % state % plotId), LogChannel::Game);
     }
 
     // A quest carries the world time it arrived or last moved on.
     const auto [date, time] = _clock ? _clock() : std::pair<uint32_t, uint32_t>(0, 0);
-    Quest *quest = findQuest(plotId);
-    if (!quest) {
+    if (quest) {
+        quest->state = state;
+        quest->date = date;
+        quest->time = time;
+        quest->unread = true;
+    } else {
         _quests.push_back({plotId, state, date, time, true});
-        notifyQuestChanged(category, entry);
-        return true;
     }
-    if (quest->state == state) {
-        return false;
+    // A quest the global journal does not name is listed unannounced. One
+    // given the state it has is announced again, with its experience.
+    if (category) {
+        notifyQuestChanged(category, entry && entry->end, entry ? entry->xpPercentage : 0.0f);
     }
-    if (state < quest->state && !allowOverrideHigher) {
-        return false;
-    }
-    quest->state = state;
-    quest->date = date;
-    quest->time = time;
-    quest->unread = true;
-    notifyQuestChanged(category, entry);
     return true;
 }
 
@@ -192,16 +208,20 @@ void Journal::markRead(const std::string &plotId) {
     }
 }
 
-void Journal::notifyQuestChanged(const JRL::Category *category, const JRL::Entry *entry) {
+bool Journal::takeQuestChanged() {
+    return std::exchange(_questChanged, false);
+}
+
+void Journal::notifyQuestChanged(const JRL::Category *category, bool end, float xpPercentage) {
+    _questChanged = true;
     if (_onQuestChanged) {
         EntryChange change;
         if (category) {
             change.plotIndex = category->plotIndex;
+            change.name = resolveLocText(category->name);
         }
-        if (entry) {
-            change.xpPercentage = entry->xpPercentage;
-            change.end = entry->end;
-        }
+        change.xpPercentage = xpPercentage;
+        change.end = end;
         _onQuestChanged(change);
     }
 }
@@ -209,7 +229,12 @@ void Journal::notifyQuestChanged(const JRL::Category *category, const JRL::Entry
 bool Journal::removeEntry(const std::string &plotId) {
     for (auto it = _quests.begin(); it != _quests.end(); ++it) {
         if (boost::iequals(it->plotId, plotId)) {
+            // A quest taken away is announced as one that moved on, without
+            // experience; a completed one as completed.
+            const bool completed = isCompleted(it->plotId);
+            const JRL::Category *category = findCategory(it->plotId);
             _quests.erase(it);
+            notifyQuestChanged(category, completed, 0.0f);
             return true;
         }
     }

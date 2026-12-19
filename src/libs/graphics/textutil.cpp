@@ -20,12 +20,18 @@
 #include "reone/graphics/font.h"
 #include "reone/system/textencoding.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <string_view>
 
 namespace reone {
 
 namespace graphics {
+
+int textOutlineOffset(float scale) {
+    return std::max(1, static_cast<int>(std::lround(scale)));
+}
 
 // The text is UTF-8: a character is a whole sequence, never one of its bytes.
 static size_t characterLength(const std::string &text, size_t pos) {

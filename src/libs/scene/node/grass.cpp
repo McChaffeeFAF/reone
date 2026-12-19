@@ -64,10 +64,23 @@ void GrassSceneNode::init() {
     }
 }
 
+// The tops settle where the wind holds them, as far from upright as its speed,
+// and bigger grass gets there sooner.
+void GrassSceneNode::updateSway(float dt) {
+    const float kept = glm::exp(-_properties.quadSize * dt);
+    for (int x = 0; x < kNumWindCells; ++x) {
+        for (int y = 0; y < kNumWindCells; ++y) {
+            const auto wind = glm::vec2(_sceneGraph.windAt(glm::vec3(x, y, 0.0f)));
+            _sway[x][y] = glm::mix(wind, _sway[x][y], kept);
+        }
+    }
+}
+
 void GrassSceneNode::update(float dt) {
     if (!_enabled) {
         return;
     }
+    updateSway(dt);
     auto camera = _sceneGraph.camera();
     if (!camera) {
         return;
@@ -88,13 +101,22 @@ void GrassSceneNode::update(float dt) {
         }
         outOfDistance.insert(faceIdx);
     }
-    for (auto &faceIdx : outOfDistance) {
-        auto &clusters = _materializedClusters.find(faceIdx)->second;
-        for (auto &cluster : clusters) {
-            _children.erase(cluster);
-            _clusterPool.push(cluster);
+    if (!outOfDistance.empty()) {
+        // Removed in one sweep, as erasing ordered children one at a time is
+        // quadratic in the clusters on screen.
+        std::unordered_set<SceneNode *> returning;
+        for (auto &faceIdx : outOfDistance) {
+            auto &clusters = _materializedClusters.find(faceIdx)->second;
+            for (auto &cluster : clusters) {
+                returning.insert(cluster);
+                _clusterPool.push(cluster);
+            }
+            _materializedClusters.erase(faceIdx);
         }
-        _materializedClusters.erase(faceIdx);
+        _children.erase(
+            std::remove_if(_children.begin(), _children.end(),
+                           [&returning](auto *child) { return returning.count(child) > 0; }),
+            _children.end());
     }
 
     // Cannot materialize any more grass clusters
@@ -159,9 +181,12 @@ void GrassSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNode 
         instances[i].position = cluster->origin();
         instances[i].variant = cluster->variant();
         instances[i].lightmapUV = cluster->lightmapUV();
+        instances[i].sway = _sway[windCell(instances[i].position.x)][windCell(instances[i].position.y)];
     }
     pass.drawGrass(kMaxClusterDistance,
                    _properties.quadSize,
+                   _properties.selfIllumColor,
+                   _sceneGraph.isFogEnabled(),
                    *_properties.texture,
                    lightmap,
                    instances);

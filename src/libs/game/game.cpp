@@ -183,7 +183,10 @@
 #include "reone/system/di/services.h"
 #include "reone/system/exception/validation.h"
 #include "reone/system/fileutil.h"
+#include "reone/system/logger.h"
+#include "reone/system/logspec.h"
 #include "reone/system/logutil.h"
+#include "reone/system/profilezone.h"
 #include "reone/system/randomutil.h"
 #include "reone/system/smallset.h"
 #include "reone/system/stream/memoryinput.h"
@@ -228,6 +231,10 @@ Game::Game(
     initJournalNotifications();
     // TSL keeps combat lines in a list of their own.
     _messageLog.setCombatBufferEnabled(gameId == resource::GameID::TSL);
+}
+
+void Game::setPostDialogCharacterSwitch(const std::shared_ptr<Creature> &creature) {
+    _postDialogCharacterSwitch = creature;
 }
 
 std::shared_ptr<Module> Game::newModule() {
@@ -612,6 +619,7 @@ static const std::set<int> kPauseKeptSoundGroups {kStingerSoundGroup, kMusicSoun
 static bool isSoundPausingMenu(Game::Screen screen) {
     switch (screen) {
     case Game::Screen::InGameMenu:
+    case Game::Screen::Store:
     case Game::Screen::SaveLoad:
     case Game::Screen::PartySelection:
     case Game::Screen::GalaxyMap:
@@ -619,6 +627,8 @@ static bool isSoundPausingMenu(Game::Screen screen) {
     case Game::Screen::PazaakWager:
     case Game::Screen::PazaakSetup:
     case Game::Screen::PazaakBoard:
+    case Game::Screen::UpgradeSelection:
+    case Game::Screen::LabStation:
         return true;
     default:
         return false;
@@ -913,6 +923,7 @@ static int getDebugFaction(const std::shared_ptr<Object> &object) {
 }
 
 void Game::init() {
+    R_PROFILE_ZONE("Game::init");
     // Co-op fork: our Keymap owns the key bindings (owner decision
     // 2026-11-08). reone.cfg's "Keybinds N" section only seeds it
     // (Game::loadUserSettings). The options keep upstream's defaults: the
@@ -969,11 +980,12 @@ void Game::init() {
     setSceneSurfaces();
     setCursorType(CursorType::Default);
     loadUserSettings();
-    // The frame is drawn at the brightness's gamma, and the sound runs at the
-    // EAX level asked for, as far as the device renders it (upstream; after
-    // our user settings, so the audio options they set are the ones used).
+    // The frame is drawn at the brightness's gamma, and the sound renders the
+    // environmental effects asked for, as far as the device renders them
+    // (upstream; after our user settings, so the audio options they set are
+    // the ones used).
     setBrightness(_options.game.brightness);
-    setEAXLevel(_options.audio.eaxLevel);
+    setEnvironmentalEffects(_options.audio.environmentalEffects);
 
     _moduleNames = _services.resource.director.moduleNames();
     _saveNames = _services.resource.director.saveNames();
@@ -1155,12 +1167,22 @@ const TrapTypeRow &Game::trapType(int type) const {
     return type >= 0 && type < static_cast<int>(_trapTypes.size()) ? _trapTypes[type] : kBlankType;
 }
 
+static constexpr int kQuestEntryAddedStrRef = 32296;
+
 void Game::initJournalNotifications() {
     _journal.setOnQuestChanged([this](const Journal::EntryChange &change) {
         // The journal row comes with the notice of a new or completed quest.
         submitStatusSummary(StatusSummaryCategory::Journal);
         _statusSummary.submitQuestSound(change.end);
-        awardPlotXPByIndex(change.plotIndex, change.xpPercentage);
+        // A quest's experience is rounded to the nearest point and kept within
+        // int range; anything below one point, NaN included, gives nothing.
+        const float xp = _journal.plotXP(change.plotIndex) * change.xpPercentage + 0.5f;
+        if (xp >= 1.0f) {
+            _party.awardXP(experienceInRange(xp), XPSource::Plot);
+        }
+        // Messages' feedback names the quest.
+        _messageLog.add(MessageLog::kFeedbackMessageType, MessageLog::Style::Normal,
+                        _services.resource.strings.getText(kQuestEntryAddedStrRef) + " " + change.name);
     });
     _journal.setClock([this]() { return std::pair<uint32_t, uint32_t>(worldTimeDay(), worldTimeOfDay()); });
 }
@@ -1219,6 +1241,7 @@ void Game::initConsole() {
     registerConsoleCommand("invulnerability", "toggle god mode for the party", &Game::consoleInvulnerability);
     registerConsoleCommand("whereami", "print the module and the party leader's position", &Game::consoleWhereAmI);
     registerConsoleCommand("explain", "list the sources holding a resource, the one in use first: explain <resref.ext>", &Game::consoleExplain);
+    registerConsoleCommand("logsev", "print the log levels, or replace them from a spec: logsev [info,script=debug]", &Game::consoleLogSeverity);
     registerConsoleCommand("showaabb", "toggle rendering AABB", &Game::consoleShowAABB);
     registerConsoleCommand("showwalkmesh", "toggle rendering walkmesh", &Game::consoleShowWalkmesh);
     registerConsoleCommand("showtriggers", "toggle rendering triggers", &Game::consoleShowTriggers);
@@ -1603,11 +1626,8 @@ bool Game::isCoolingDown(const input::Event &event) {
         _clickCooldownStart.reset();
         return false;
     }
-    const bool leftButton = (event.type == input::EventType::MouseButtonDown || event.type == input::EventType::MouseButtonUp) &&
-                            event.button.button == input::MouseButton::Left;
-    const bool returnKey = (event.type == input::EventType::KeyDown || event.type == input::EventType::KeyUp) &&
-                           event.key.code == input::KeyCode::Return;
-    return leftButton || returnKey;
+    return (event.type == input::EventType::MouseButtonDown || event.type == input::EventType::MouseButtonUp) &&
+           event.button.button == input::MouseButton::Left;
 }
 
 PadMode Game::padMode() const {
@@ -1731,6 +1751,15 @@ bool Game::handleInput(const input::Event &rawEvent) {
         rawEvent.button.button == input::MouseButton::Left) {
         _leftButtonHeld = rawEvent.type == input::EventType::MouseButtonDown;
     }
+    // A minigame hears of every key let go as well, whatever is open over it:
+    // the key is no longer held once it closes.
+    if (event.type == input::EventType::KeyUp) {
+        if (_turret.isActive()) {
+            _turret.handle(event);
+        } else if (_swoopRace.isActive()) {
+            _swoopRace.handle(event);
+        }
+    }
     // In KotOR the right button's every press and release starts and ends the
     // mouse-look hold, whatever screen takes them.
     if (!isTSL() &&
@@ -1740,6 +1769,9 @@ bool Game::handleInput(const input::Event &rawEvent) {
     }
     if (isCoolingDown(rawEvent)) {
         return true;
+    }
+    if (_movie) {
+        return handleMovieInput(event);
     }
     if (_credits) {
         _credits->handle(rawEvent);
@@ -1801,14 +1833,14 @@ bool Game::isPopupVisible() const {
 
 bool Game::relativeMouseMode() const {
     // In play the cursor is also held while the mouse turns the camera, unless a
-    // popup takes the input.
-    bool wanted = _relativeMouseMode;
-    if (!wanted && _screen == Screen::InGame && _cameraType == CameraType::ThirdPerson && !hasModalPanel()) {
-        auto camera = getActiveCamera();
-        wanted = camera && camera->isMouseLookMode();
-    }
-    bool screenUsesIt = _screen == Screen::InGame || _screen == Screen::Turret;
-    return input::FocusTracker::allowRelativeMouse(wanted && screenUsesIt && !_movie, isPopupVisible(), true);
+    // popup takes the input. A TSL swoop race holds it for steering whenever it
+    // is on screen (upstream); the status summary ends a mouse look
+    // (isMouseLooking).
+    const bool tslSwoop = _screen == Screen::SwoopRace && isTSL();
+    bool wanted = _relativeMouseMode || tslSwoop || isMouseLooking();
+    bool screenUsesIt = _screen == Screen::InGame || _screen == Screen::Turret || tslSwoop;
+    const bool popup = isPopupVisible() || topShownPopup() != nullptr;
+    return input::FocusTracker::allowRelativeMouse(wanted && screenUsesIt && !_movie, popup, true);
 }
 
 void Game::releaseHeldInput(const std::vector<input::Event> &releases) {
@@ -1923,21 +1955,42 @@ std::optional<glm::ivec2> Game::consumePointerWarp() {
 void Game::update(float frameTime) {
     updateFrame(frameTime);
     applyPauseRequest();
+    _worldWasHeld = holdsWorld();
+    R_PROFILE_PLOT("creatures", _module && _module->area() ? _module->area()->getObjectsByType(ObjectType::Creature).size() : 0);
 }
 
 void Game::updateFrame(float frameTime) {
     ++_frameCount;
-    updatePad(frameTime);
-    // Last frame's blend is presentation only: gone before anything else runs.
+    // Last frame's blend is presentation only: gone before anything else runs,
+    // a transition's or a load's step included.
     scene::interp::restore();
+    // A transition waiting for its destination, or loading it a step a
+    // frame, holds the world as a load does: none of the frame below runs.
+    // The GUIs' clock runs on. The frame the wait ends in goes on, in the
+    // module the load arrived in or the one it could not leave, and gives the
+    // world none of the time the wait took.
+    // Co-op: the held frames poll no network and run no ticks, as the
+    // synchronous load they replace did not.
+    const float guiTime = frameTime;
+    // The world's clock takes no step in a frame that does not get as far as
+    // the world. The ticks below add the world's time they go through.
+    _worldClockStep = 0.0f;
+    if (_transition || _load) {
+        if (continueTransition()) {
+            // The area's music fades go on, as in a load's own frames.
+            _areaMusic.updateMusicFade();
+            _services.gui.guis.updateClock(guiTime * _deathTimeScale);
+            return;
+        }
+        frameTime = 0.0f;
+    }
+    updatePad(frameTime);
     updateMouseLookPointer();
     // What the pointer is over is picked once a frame, after the frame's
-    // mouse moves, and also while paused; a frame without play on the screen,
-    // or with a message box over it, leaves the next pick to be made afresh.
+    // mouse moves, and also while paused; not while play is off the screen
+    // or under a message box.
     if (_module && _screen == Screen::InGame && !_movie && !topShownPopup()) {
         _module->updateHover();
-    } else if (_module) {
-        _module->markHoverStale();
     }
     // The death sequence sets how fast the world, its presentation and the
     // fade run this frame. A pending end keeps the death GUI up while its
@@ -1946,7 +1999,7 @@ void Game::updateFrame(float frameTime) {
     // The GUIs' clock, their pulses and cycling art, runs through pauses,
     // whatever the screen, and slows with the world under the sequel's
     // gameover panel.
-    _services.gui.guis.updateClock(frameTime * _deathTimeScale);
+    _services.gui.guis.updateClock(guiTime * _deathTimeScale);
     if (_endGamePending) {
         if (_endGameDelay <= 0.0f) {
             if (!_gameOver) {
@@ -1978,16 +2031,14 @@ void Game::updateFrame(float frameTime) {
     // started it carries on as if it had already finished, save a script that
     // waits for it. While it runs, the fade is frozen and takes no requests.
     _globalFade.setMovieOverride(static_cast<bool>(_movie));
-    _partyKilledAutoPauseDelay = std::max(0.0f, _partyKilledAutoPauseDelay - frameTime);
-    updateDeferredAutoPause(frameTime);
     // Every other sound waits while a movie plays and goes on after it
     // (upstream #356); the movie's own audio plays.
     _services.audio.mixer.setSoundsHeldForMovie(static_cast<bool>(_movie), nullptr);
     if (_movie) {
-        _worldClockSample.reset();
         _areaMusic.updateMusicFade();
-        // Movies play on wall time and hold the simulation: no ticks accrue.
-        updateMovie(frameDt);
+        // A movie runs in real time, as its sound does, whatever the game's
+        // speed (upstream). Movies hold the simulation: no ticks accrue.
+        updateMovie(frameTime);
         if (_coop && _coop->isClient() && _movie) {
             // A co-op client keeps reading the host's state: the host's skip
             // (or its movie ending) is what ends this one.
@@ -2048,9 +2099,11 @@ void Game::updateFrame(float frameTime) {
         if (_tickGate && _tickAllowance == 0) {
             break;
         }
-        if (_movie || _timingDiscontinuity) {
-            // A tick blocked on a load or started a movie: the wall time this
-            // frame measured is stale, so do not spend it on further ticks.
+        if (_movie || _timingDiscontinuity || isTransitionPending()) {
+            // A tick blocked on a load, started a movie or began a scheduled
+            // transition (whose frames hold the world until it is done): the
+            // wall time this frame measured is stale, so do not spend it on
+            // further ticks.
             _simClock.reset();
             scene::interp::snapAll();
             break;
@@ -2058,6 +2111,12 @@ void Game::updateFrame(float frameTime) {
     }
 
     frameperf::addTicks(static_cast<int>(_tickCount - ticksBefore));
+
+    // The holds go by the world's clock (upstream a443ee34b): the time this
+    // frame's ticks lived through, none while the world is held or time is
+    // stopped (see tick).
+    _partyKilledAutoPauseDelay = std::max(0.0f, _partyKilledAutoPauseDelay - _worldClockStep);
+    updateDeferredAutoPause(_worldClockStep);
 
     // Per-frame presentation. Nothing below may change simulation state or
     // draw from the gameplay random stream.
@@ -2067,20 +2126,29 @@ void Game::updateFrame(float frameTime) {
         _coop->present(tickAlpha());
     }
     presentInterpolation();
-    updateCamera(frameDt);
+    // An animated camera goes by the world's time (upstream): presentation
+    // runs by the frame, so that is the frame's time while the world goes on,
+    // and none while it is held.
+    updateCamera(frameDt, holdsWorld() ? 0.0f : frameDt);
     if (_module) {
         updateLeaderVideoEffect();
     }
+    // A minigame has moved its camera, and the sounds it places, by now.
+    updateListener();
     auditCutsceneFrame();
     bool updModule = !_movie && _module && worldRunsOnScreen();
     if (updModule && !_paused) {
         _floatingText.update(frameDt);
-        updateHostileHilites(frameDt);
     }
+    updateHostileHilites(frameDt);
     commitTutorialWindow();
     auto gui = getScreenGUI();
     if (gui) {
+        R_PROFILE_ZONE("GUI update");
         gui->update(frameDt);
+    }
+    if ((_screen == Screen::Turret || _screen == Screen::SwoopRace) && _hud) {
+        _hud->updateMinigamePause(frameDt);
     }
     if (_screen == Screen::MainMenu && _mainMenu && _mainMenu->themeSwitchRequested()) {
         switchMainMenuTheme();
@@ -2112,6 +2180,12 @@ void Game::updateFrame(float frameTime) {
         }
         if (_credits->isFinished()) {
             _credits.reset();
+            // The evil ending, and its music, end with the credits.
+            _evilEndingInProgress = false;
+            if (_endingMusic) {
+                _endingMusic->stop();
+                _endingMusic.reset();
+            }
         }
     }
     if (_exitQueryPending && !_movie && !_credits) {
@@ -2157,6 +2231,15 @@ void Game::tick(float dt) {
     // this tick keeps its previous transform for render interpolation.
     scene::interp::TickScope interpTick;
     ++_tickCount;
+    // Whether the world is held as the tick begins: the player's pause, or a
+    // menu that holds it.
+    const bool worldHeld = holdsWorld();
+    // Upstream's world clock (worldClockStep, 45488cde1/a443ee34b): the
+    // world's time this frame's ticks go through, none while the world is
+    // held or time is stopped. The HUD's combat line, flashes and barks read
+    // it once the ticks are done, on every peer.
+    const float worldStep = worldHeld || _timeStopped ? 0.0f : dt * _deathTimeScale;
+    _worldClockStep += worldStep;
     if (_coop && _coop->isClient()) {
         // A co-op client does not simulate: it plays back the host's state.
         tickCoopClient(dt);
@@ -2171,8 +2254,9 @@ void Game::tick(float dt) {
     // Co-op fork: locks on the player's clicks or input that nothing owns.
     updateDialogLocks(dt);
     // The conversation gate's second after arrival (upstream #494) counts in
-    // simulation ticks, so a tick-gated or fixed-step run sees the same wait.
-    advanceDialogGate(dt);
+    // simulation ticks, so a tick-gated or fixed-step run sees the same wait;
+    // it waits while the world is held (upstream).
+    advanceDialogGate(worldHeld ? 0.0f : dt);
     // The death sequence slows the world (upstream); 1 otherwise.
     dt *= _deathTimeScale;
     updateCameraType();
@@ -2245,10 +2329,12 @@ void Game::tick(float dt) {
             while (_pazaakSession && _pazaakSession->opponentStepDue() && !topShownPopup() &&
                    _pazaakOpponentEventElapsed >= kPazaakOpponentEventDelay) {
                 _pazaakOpponentEventElapsed -= kPazaakOpponentEventDelay;
-                if (_pazaakSession->advanceOpponentEvent() == PazaakOpponentEvent::None) {
+                const PazaakOpponentEvent event = _pazaakSession->advanceOpponentEvent();
+                if (event == PazaakOpponentEvent::None) {
                     break;
                 }
                 if (_pazaakBoard) {
+                    _pazaakBoard->showOpponentEvent(event);
                     _pazaakBoard->refresh();
                 }
                 completePazaakIfReady();
@@ -2262,8 +2348,18 @@ void Game::tick(float dt) {
         }
     }
 
+    // A scheduled transition (loadNextModule): once it waits for its movies
+    // or its destination, the tick ends here and the frames that follow hold
+    // the world until it is done (upstream's scheduled transition loading).
     if (!_nextModule.empty()) {
-        loadNextModule();
+        const std::weak_ptr<Module> source = _module;
+        if (loadNextModule()) {
+            return;
+        }
+        // The tick's time passed before the module it arrives in was there.
+        if (source.lock() != _module) {
+            dt = 0.0f;
+        }
     }
     // Sounds wait while a movie runs and resume once the tick's module
     // transition, if any, has been made.
@@ -2274,28 +2370,16 @@ void Game::tick(float dt) {
     syncPartyCombatMode();
     syncEngineCameraMode();
     if (_screen == Screen::InGame && _globalFade.opacity() <= 0.0f) {
-        updatePassiveSelection(dt);
-        // Each member's party combat mode follows its own targets. A door or
-        // placeable stored by a member in combat mode also counts for the
-        // members after it in this pass. Leaving the mode lets the next enemy
-        // sighting count at once.
-        std::shared_ptr<Object> carried;
+        updatePassiveSelection(worldStep);
+        // Each member's party combat mode follows its own targets. Leaving the
+        // mode lets the next enemy sighting count at once.
         for (int i = 0; i < _party.getSize(); ++i) {
             auto member = _party.getMember(i);
             if (!member) {
                 continue;
             }
-            const Creature *storedCreature = nullptr;
-            if (member->partyCombatMode()) {
-                if (auto stored = _party.members()[i].lastTarget.resolve()) {
-                    if (auto creature = Creature::asCreature(stored)) {
-                        storedCreature = &creature->get();
-                    } else {
-                        carried = std::move(stored);
-                    }
-                }
-            }
-            if (member->updatePartyCombatMode(storedCreature, carried.get(), i == 0 && isDeadTargetHoldRunning())) {
+            const auto stored = std::dynamic_pointer_cast<Creature>(_party.members()[i].lastTarget.resolve());
+            if (member->updatePartyCombatMode(stored.get(), i == 0 && isDeadTargetHoldRunning())) {
                 _enemySightingHold = -1.0f;
             }
         }
@@ -2323,6 +2407,12 @@ void Game::tick(float dt) {
             advanceWorldTime(static_cast<double>(dt));
         }
         advancePlayedTime(dt);
+        // Projectiles in flight stand still while time is stopped. One set off
+        // later in the tick sets off at its end, and flies from the next
+        // (upstream 02d0b9fdd, by the tick here).
+        if (!_timeStopped) {
+            _services.game.projectiles.update(dt, *this, _services);
+        }
         // Inventory and equipped items are not necessarily area objects.
         // Refresh their readiness before scripts can query item talents.
         for (const auto &[id, object] : _objectById) {
@@ -2344,15 +2434,7 @@ void Game::tick(float dt) {
             return _module == updatedModule && _runtimeSessionGeneration == generation && !_movie;
         };
         if (current()) {
-            frameperf::Scope perfScope(frameperf::Phase::SimCombat);
-            _combat.update(dt);
-        }
-        if (current()) {
             _party.runFollowerScripts(dt);
-        }
-        // Projectiles in flight stand still while time is stopped.
-        if (current() && !_timeStopped) {
-            _services.game.projectiles.update(dt, *this, _services);
         }
         if (current()) {
             frameperf::Scope perfScope(frameperf::Phase::SimEvents);
@@ -2392,7 +2474,7 @@ void Game::tick(float dt) {
     }
     // The party explores the map wherever it stands on every frame the module
     // is live. An action run while the world is held can still move a member.
-    if (moduleLive) {
+    if (moduleLive && !_movie) {
         _module->area()->updateMapData();
     }
     // A companion brought into being outside the area, such as one the party
@@ -2400,6 +2482,11 @@ void Game::tick(float dt) {
     // whether or not the world is paused.
     if (moduleLive && _module && !_movie) {
         _module->runSpawnScriptsOutsideArea();
+    }
+    // A movie started in this frame stops the frame there, as a movie playing
+    // does.
+    if (_movie) {
+        return;
     }
 
     if (_screen == Screen::SwoopRace) {
@@ -2418,11 +2505,23 @@ void Game::tick(float dt) {
 
     // Model animation is simulation: creatures and doors wait for their
     // animations to finish. It advances here, at the tick rate, so an
-    // animation ends on the same tick at any frame rate.
+    // animation ends on the same tick at any frame rate. Models go by the
+    // world's time (upstream 3da05a5ee): they stand still while the world is
+    // held, the player's pause included, and while time is stopped only the
+    // models of those the stop leaves out go on.
     if (!_movie && getActiveCamera()) {
         auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-        sceneGraph.setUpdateRoots(!_paused);
+        sceneGraph.setUpdateRoots(!worldHeld && !_timeStopped);
         frameperf::Scope perfScope(frameperf::Phase::SimAnimation);
+        if (!worldHeld && _timeStopped) {
+            for (const auto &excluded : _timeStopExclusions) {
+                auto object = excluded.resolve();
+                auto model = object ? std::dynamic_pointer_cast<ModelSceneNode>(object->sceneNode()) : nullptr;
+                if (model) {
+                    model->update(dt);
+                }
+            }
+        }
         sceneGraph.updateModelRoots(dt);
     }
 }
@@ -2477,8 +2576,37 @@ void Game::checkTickWait() {
 
 void Game::render() {
     GameplayRandomForbidden presentation;
+    _renderBegun = std::chrono::steady_clock::now();
+    _pointer->beginFrame();
     if (_movie) {
         _movie->render();
+    } else if (_transition) {
+        // The loading picture alone, as a load's own frames draw it. A
+        // picture that cannot be drawn gives the transition up, as one that
+        // cannot be shown gives up a load, with the module still whole.
+        try {
+            if (!_transition->source.expired()) {
+                renderLoadingPicture();
+            }
+            renderGamma();
+            _transition->pictureShown = true;
+        } catch (const std::exception &e) {
+            error("Failed showing the loading picture for module '" + _transition->module + "': " + e.what(), LogChannel::Loading);
+            dropScheduledTransition();
+            endTransition();
+        }
+        return;
+    } else if (isLoadBetweenSteps()) {
+        // A load between two of its steps draws what its own frames do. Its
+        // source is gone: a frame that cannot be drawn ends it where a step
+        // that failed would, at the main menu.
+        try {
+            renderLoadingPicture();
+            renderGamma();
+        } catch (const std::exception &e) {
+            failLoadBetweenSteps(e.what());
+        }
+        return;
     } else {
         // The credits draw their own background over everything (renderGUI).
         renderScene();
@@ -2500,6 +2628,99 @@ void Game::render() {
     renderGamma();
     // The frame is drawn: put the simulated transforms back.
     scene::interp::restore();
+}
+
+// A load's frames draw its picture and nothing else, so that neither a
+// screen opened while the load runs nor the one it started from shows
+// through. A loading screen that would not load leaves them empty.
+void Game::renderLoadFrame() {
+    if (_movie) {
+        _movie->render();
+    } else if (_loadPictureUp) {
+        renderLoadingPicture();
+    } else {
+        renderGUI();
+    }
+    renderGamma();
+}
+
+void Game::renderLoadingPicture() {
+    if (_loadScreen) {
+        setGUIProjection();
+        _loadScreen->render();
+    }
+}
+
+// How often a frame is shown during a load: about thirty a second, enough for
+// the bar to move smoothly. Work between two yields that runs longer than
+// this is shown late; it is never interrupted.
+static constexpr std::chrono::milliseconds kLoadFrameInterval {33};
+
+namespace {
+
+// The application is quitting; the load under way is given up.
+class LoadAbandonedException : public std::runtime_error {
+public:
+    LoadAbandonedException() :
+        std::runtime_error("the application is quitting") {
+    }
+};
+
+} // namespace
+
+// A frame is shown once the step that just ran, were it to run again, would
+// take the load past the interval: each step is measured against what is left
+// of it, so a run of small steps does not overshoot by all but one of them.
+void Game::loadYield() {
+    const auto now = std::chrono::steady_clock::now();
+    const auto step = now - std::max(_lastLoadYield, _lastLoadFrame);
+    _lastLoadYield = now;
+    if (now - _lastLoadFrame + step < kLoadFrameInterval) {
+        return;
+    }
+    presentLoadFrame();
+}
+
+void Game::loadProgress(int progress) {
+    if (_loadScreen) {
+        _loadScreen->setProgress(progress);
+    }
+    loadYield();
+}
+
+// A game run without an engine, as the tests run one, has no frames to show.
+void Game::presentLoadFrame() {
+    if (!_loadFramePump) {
+        return;
+    }
+    // The fades the area left behind go on while the next one loads.
+    _areaMusic.updateMusicFade();
+    const auto begun = std::chrono::steady_clock::now();
+    if (_loadFramePump()) {
+        countLoadFrame(begun);
+        return;
+    }
+    // Only a module load is given up. Character generation's screen has no
+    // load to end: the engine quits once the frame that asked is over.
+    if (_transitionInProgress) {
+        throw LoadAbandonedException();
+    }
+}
+
+void Game::framePresented() {
+    if (isLoadBetweenSteps()) {
+        countLoadFrame(_renderBegun);
+    }
+}
+
+void Game::countLoadFrame(std::chrono::steady_clock::time_point begun) {
+    if (_loadFrames > 0) {
+        _longestLoadGap = std::max(_longestLoadGap, begun - _lastLoadFrame);
+    }
+    ++_loadFrames;
+    // Counted from the end of the frame, so drawing it is not part of the
+    // interval and a slow frame cannot crowd out the load.
+    _lastLoadFrame = std::chrono::steady_clock::now();
 }
 
 // The finished frame is drawn over itself with each colour channel raised to
@@ -2686,11 +2907,6 @@ bool Game::handleMouseButtonDown(const input::MouseButtonEvent &event) {
         return false;
     }
     _pointer->setPressed(true);
-    if (_movie) {
-        // A queued movie flagged not skippable ignores the click.
-        skipMovie();
-        return true;
-    }
     return areClicksBlocked();
 }
 
@@ -2702,15 +2918,60 @@ bool Game::handleMouseButtonUp(const input::MouseButtonEvent &event) {
     return areClicksBlocked();
 }
 
+static int64_t toMillis(std::chrono::steady_clock::duration duration) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
+}
+
+// Escape pressed, not held, or the primary mouse button released, ends the
+// movie playing unless it was queued as one that cannot be skipped, and the
+// movies queued after it play on. Nothing else reaches the game, though the
+// pointer's position follows the mouse.
+bool Game::handleMovieInput(const input::Event &event) {
+    switch (event.type) {
+    case input::EventType::MouseMotion:
+        handleMouseMotion(event.motion);
+        break;
+    case input::EventType::MouseButtonDown:
+        handleMouseButtonDown(event.button);
+        break;
+    case input::EventType::MouseButtonUp:
+        handleMouseButtonUp(event.button);
+        // skipMovie: a movie flagged not skippable ignores it, and in co-op
+        // only the host skips.
+        if (event.button.button == input::MouseButton::Left) {
+            skipMovie();
+        }
+        break;
+    case input::EventType::KeyDown:
+        if (event.key.code == input::KeyCode::Escape && !event.key.repeat) {
+            skipMovie();
+        }
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
 Game::PreparedDestinationModule Game::prepareDestinationModule(
     const std::string &name,
     bool initialSaveRestore,
     std::shared_ptr<const resource::SaveWorkingState> workingState) {
     // Content toggles are read once per module load (content_toggles.md).
     refreshContentToggles();
+    const auto start = std::chrono::steady_clock::now();
+    auto prepared = validateDestination(
+        _services.resource.director.prepareModuleLoad(name, std::move(workingState)),
+        initialSaveRestore);
+    debug(LogChannel::Loading, "Module '%s' prepared in %d ms", prepared.name, toMillis(std::chrono::steady_clock::now() - start));
+    return prepared;
+}
+
+Game::PreparedDestinationModule Game::validateDestination(
+    std::unique_ptr<resource::PreparedModuleLoad> resources,
+    bool initialSaveRestore) {
     PreparedDestinationModule prepared;
-    prepared.resources = _services.resource.director.prepareModuleLoad(
-        name, std::move(workingState));
+    prepared.resources = std::move(resources);
     if (!prepared.resources || !prepared.resources->structurallyValidated()) {
         throw ValidationException("Destination module was not structurally validated");
     }
@@ -2793,17 +3054,37 @@ void Game::validatePreparedDestination(
     }
 }
 
-bool Game::loadModule(
-    const std::string &name,
-    std::string entry,
-    bool initialSaveRestore) {
-    info("Preparing module '" + name + "'");
-    // Every module the sequel loads but 950COR opens the music list's songs
-    // of its planet, the leading digit of its name.
+namespace {
+
+// However long a load took and however it ended, none of it was time the game
+// world lived through: a load given up leaves a world that goes on. Whoever
+// drives the frame clock has to start a new epoch before the next update, or
+// the whole load lands on the world as one enormous step.
+struct LoadEpochGuard {
+    bool &timingDiscontinuity;
+
+    ~LoadEpochGuard() { timingDiscontinuity = true; }
+};
+
+} // namespace
+
+// Every module the sequel loads but 950COR opens the music list's songs of its
+// planet, the leading digit of its name.
+void Game::unlockPlanetSongsOf(const std::string &name) {
     if (isTSL() && !name.empty() && std::isdigit(static_cast<unsigned char>(name.front())) &&
         !boost::iequals(name, "950cor")) {
         unlockPlanetSongs(1 << (name.front() - '0'));
     }
+}
+
+bool Game::loadModule(
+    const std::string &name,
+    std::string entry,
+    bool initialSaveRestore) {
+    assert(!isTransitionPending() && "a module loaded while a transition is under way");
+    info("Preparing module '" + name + "'", LogChannel::Loading);
+    LoadEpochGuard loadEpochGuard {_timingDiscontinuity};
+    unlockPlanetSongsOf(name);
     PreparedDestinationModule prepared;
     try {
         prepared = prepareDestinationModule(
@@ -2811,7 +3092,7 @@ bool Game::loadModule(
             initialSaveRestore,
             _services.resource.director.committedSaveWorkingState());
     } catch (const std::exception &e) {
-        error("Failed preparing module '" + name + "': " + e.what());
+        error("Failed preparing module '" + name + "': " + e.what(), LogChannel::Loading);
         return false;
     }
     return loadPreparedModule(
@@ -2937,6 +3218,7 @@ void Game::publishDestinationModule(const std::string &name, const resource::Gff
         },
         [&]() noexcept {
             _module = std::move(destinationModule);
+            _worldTimeOwed = 0.0f;
             // A module starts with the camera on a stick.
             _cameraMode = kOnAStickCameraMode;
             _engineCameraMode = kOnAStickCameraMode;
@@ -3023,343 +3305,565 @@ void Game::retireTravellingCompanions(std::vector<TravellingCompanion> &companio
 // The TSL globals that count a human, beast or droid confusion power as at work.
 static constexpr std::array<const char *, 3> kConfusionActiveGlobals {"000_Human_Conf_Active", "000_Beast_Conf_Active", "000_Droid_Conf_Active"};
 
+// A module load under way, from the leaving of the source module to the
+// arrival in the destination: what its stages share, so that a stage can end
+// in one update and the next begin in another. Its end, however it ends, lets
+// go of everything that lasts only as long as the load.
+struct Game::ModuleLoad {
+    enum class Stage {
+        /** The source module is still whole and the load can be given up. */
+        Leaving,
+        /** The source is gone, and the destination's rooms are being read. */
+        Rooms,
+        Building
+    };
+
+    Game &game;
+    PreparedDestinationModule prepared;
+    std::string name;
+    std::string entry;
+    bool initialSaveRestore {false};
+    bool resourcesCommitted {false};
+    std::shared_ptr<const resource::SaveWorkingState> sourceWorkingState;
+    std::vector<PartyTransitionState> partyTransitionState;
+    std::vector<TravellingCompanion> travellingCompanions;
+    std::chrono::steady_clock::time_point loadStart {std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point phaseStart {loadStart};
+    Stage stage {Stage::Leaving};
+    Screen sourceScreen {Screen::None};
+    // A restored save has committed before it gets here: resetGame ended the
+    // session it came from, so there is no world to go back to.
+    bool commitStarted {false};
+    /** The loading screen is up and a failure retires the destination. */
+    bool screenUp {false};
+    // The party comes from the module being left, rather than from a save or
+    // a new game.
+    bool partyCarriedOver {false};
+    bool loaded {false};
+    /** The scheduled transition the load answers, if it answers one. */
+    std::unique_ptr<TransitionRequest> request;
+    std::optional<ProfileSection> profileSection;
+    /** The session the source was left in: the load is that session's alone. */
+    uint64_t session {0};
+    /** The room models the destination's layout names, and how many are read. */
+    std::vector<std::string> rooms;
+    size_t roomsRead {0};
+
+    explicit ModuleLoad(Game &game) :
+        game(game) {
+    }
+
+    ~ModuleLoad() {
+        game._transitionInProgress = false;
+        // Equipment read during the load waits for its place in it; none of
+        // it outlives the load.
+        game._equippedOnLoad.clear();
+        // Restoring a save is the only load an authored script may see as
+        // such, and only while it runs: the flag falls away on completion, on
+        // failure and on the way out of any exception.
+        game._loadingFromSaveGame = false;
+        // The loading picture goes with the load, however it ends.
+        game._loadPictureUp = false;
+        // None of the load was time the world lived through.
+        game._timingDiscontinuity = true;
+    }
+
+    void endPhase(const char *phase) {
+        const auto now = std::chrono::steady_clock::now();
+        debug(LogChannel::Loading, "Module '%s' %s took %d ms", name, phase, toMillis(now - phaseStart));
+        phaseStart = now;
+    }
+};
+
+bool Game::isLoadBetweenSteps() const {
+    return _load && _load->stage == ModuleLoad::Stage::Rooms;
+}
+
+std::shared_ptr<Game::ModuleLoad> Game::beginLoad(
+    PreparedDestinationModule prepared,
+    std::string entry,
+    bool initialSaveRestore,
+    bool resourcesCommitted,
+    std::shared_ptr<const resource::SaveWorkingState> sourceWorkingState) {
+    auto load = std::make_shared<ModuleLoad>(*this);
+    load->name = prepared.name;
+    load->profileSection.emplace("Load " + load->name);
+    load->prepared = std::move(prepared);
+    load->entry = std::move(entry);
+    load->initialSaveRestore = initialSaveRestore;
+    load->resourcesCommitted = resourcesCommitted;
+    load->commitStarted = resourcesCommitted;
+    load->sourceWorkingState = std::move(sourceWorkingState);
+    info("Loading module '" + load->name + "'", LogChannel::Loading);
+    _transitionInProgress = true;
+    _loadFrames = 0;
+    _longestLoadGap = {};
+    _loadingFromSaveGame = initialSaveRestore;
+    _load = load;
+    return load;
+}
+
 bool Game::loadPreparedModule(
     PreparedDestinationModule prepared,
     std::string entry,
     bool initialSaveRestore,
     bool resourcesCommitted,
     std::shared_ptr<const resource::SaveWorkingState> sourceWorkingState) {
-    const std::string name = prepared.name;
-    info("Loading module '" + name + "'");
-    _transitionInProgress = true;
-    struct TransitionGuard {
-        bool &value;
-        ~TransitionGuard() { value = false; }
-    } transitionGuard {_transitionInProgress};
-    // Equipment read during the load waits for its place in it; none of it
-    // outlives the load.
-    struct EquippedOnLoadGuard {
-        std::vector<EquippedOnLoad> &kept;
-        ~EquippedOnLoadGuard() { kept.clear(); }
-    } equippedOnLoadGuard {_equippedOnLoad};
-
-    // Restoring a save is the only load an authored script may see as such,
-    // and only while it runs: the flag falls away on completion, on failure
-    // and on the way out of any exception.
-    _loadingFromSaveGame = initialSaveRestore;
-    struct LoadFromSaveGuard {
-        bool &value;
-        ~LoadFromSaveGuard() { value = false; }
-    } loadFromSaveGuard {_loadingFromSaveGame};
-
-    std::vector<PartyTransitionState> partyTransitionState;
-    std::vector<TravellingCompanion> travellingCompanions;
-
-    // Exit scripts are part of the source module's last observable state. The
-    // resulting working state remains a candidate until the resource/runtime
-    // commit below; a capture failure leaves the source graph authoritative.
-    if (_module) {
-        // In TSL leaving a module counts no confusion as still at work, so
-        // each confusion power is offered again.
-        if (isTSL()) {
-            for (const auto &global : kConfusionActiveGlobals) {
-                setGlobalNumber(global, 0);
-            }
-        }
-        try {
-            _module->area()->runOnExitScript();
-        } catch (const std::exception &e) {
-            error("Source module exit script failed: " + std::string(e.what()));
-            return false;
-        }
-        clearDepartingActions();
-        // A console-chosen leader does not take local orders past the module.
-        _party.forgetConsoleLeader();
-        sourceWorkingState = prepareCurrentModuleWorkingState(name);
-        if (!sourceWorkingState) {
-            return false;
-        }
-
-        try {
-            partyTransitionState = captureResidentPartyActions();
-            travellingCompanions = captureTravellingCompanions();
-        } catch (const std::exception &e) {
-            error(
-                "Unable to snapshot Party transition state: " +
-                std::string(e.what()));
-            return false;
-        }
-
-        // Re-entering the same module must inspect the snapshot just captured,
-        // not the previously committed visit, and a module that discards its
-        // own saved state on entry is built afresh. Other destinations are
-        // unaffected because the candidate changed only the source archive
-        // and the discarded group.
-        if (boost::iequals(_module->name(), name) ||
-            modulesDiscardedOnEntering(name).count(boost::to_lower_copy(name)) > 0) {
-            try {
-                prepared = prepareDestinationModule(
-                    name, initialSaveRestore, sourceWorkingState);
-            } catch (const std::exception &e) {
-                error("Failed preparing snapshotted module '" + name +
-                      "': " + e.what());
-                return false;
-            }
-        }
-
-        // Entering a module can write the autosave first, from the state the
-        // game is leaving and before the destination exists, so loading it
-        // enters the module again.
-        if (autosavesOnEntering(name)) {
-            writeEntryAutosave(prepared, entry, sourceWorkingState);
-        }
+    auto load = beginLoad(
+        std::move(prepared), std::move(entry), initialSaveRestore, resourcesCommitted, std::move(sourceWorkingState));
+    while (stepLoad(std::nullopt)) {
     }
+    return load->loaded;
+}
 
-    bool loaded = false;
-
-    // The party comes from the module being left, rather than from a save or
-    // a new game.
-    const bool partyCarriedOver = _module && !initialSaveRestore;
-
-    const auto sourceScreen = _screen;
-    bool commitStarted = false;
+// The step's failures end the load where the stage it failed in leaves the
+// game: with the source module whole, back in it; with the source gone, at
+// the main menu.
+bool Game::stepLoad(std::optional<std::chrono::steady_clock::time_point> until) {
+    // Retiring a failed destination must not take the load from under its
+    // own step.
+    auto load = _load;
+    const std::string &name = load->name;
+    bool more = false;
     try {
-        withLoadingScreen(name, [this,
-                                 &prepared,
-                                 &name,
-                                 &entry,
-                                 initialSaveRestore,
-                                 resourcesCommitted,
-                                 &sourceWorkingState,
-                                 &partyTransitionState,
-                                 &travellingCompanions,
-                                 &commitStarted,
-                                 &loaded,
-                                 partyCarriedOver]() {
-            try {
-                commitStarted = true;
-                _globalFade.request(GlobalFade::Direction::Out);
-                endSourceSession(name);
-                // No conversation speaks from a module start, a transition's
-                // or a save's, until the player arrives.
-                closeDialogGate();
-
-                if (!resourcesCommitted) {
-                    _services.resource.director.commitModuleLoad(
-                        std::move(prepared.resources));
-                }
-                // The module's resources are now the destination's: a resref
-                // scanned before may name other content.
-                _coopScriptAnalysis.reset();
-
-                // Resource publication is the only fallible destination commit.
-                // Adopt the frozen source snapshot only after it succeeds, so a
-                // destination that never publishes does not alter working state.
-                if (sourceWorkingState) {
-                    _services.resource.director.adoptSaveWorkingState(
-                        std::move(sourceWorkingState));
-                }
-
-                loadInGameMenus();
-
-                if (_loadScreen) {
-                    _loadScreen->setProgress(50);
-                }
-                render();
-
-                _visualEffectPresenter.clear();
-                _services.scene.graphs.get(kSceneMain).clear();
-                // A module starts with no conversation under way or asked for.
-                setDialogUnderWay(false);
-                dropConversationRequest();
-                _conversationRequestAdmitted = false;
-                if (isTSL()) {
-                    _mouseLookHeld = false;
-                }
-
-                const auto &ifo = prepared.ifo;
-                ModuleLoadContext context = prepared.context;
-                bool restoringSavedWorld = restoresSavedWorld(context);
-
-                // Every module start takes its hour length from the module. A
-                // restored save has already set the calendar day and time of day
-                // from its own module record; any other start (a new game or a
-                // transition) keeps the day and time of day the world had and
-                // counts them in the destination's hours.
-                if (!initialSaveRestore) {
-                    restoreWorldTime(*ifo, worldTimeDay(), worldTimeOfDay());
-                }
-
-                publishDestinationModule(name, *ifo, restoringSavedWorld);
-                _fadeArrival = _globalFade.beginArrival();
-                _fadeArrivalModule = _module;
-                auto destination = _module;
-                auto arrival = _fadeArrival;
-                auto stillCurrent = [&]() {
-                    return destination == _module && arrival == _fadeArrival;
-                };
-                destination->load(
-                    name,
-                    *ifo,
-                    *prepared.are,
-                    *prepared.git,
-                    restoringSavedWorld);
-                if (!stillCurrent()) {
-                    return;
-                }
-                if (_coop) {
-                    // GIT objects exist and no script has run: co-op load keys.
-                    _coop->onModuleStructureLoaded();
-                }
-                _loadedModules.insert(std::make_pair(name, destination));
-
-                // The IFO start fields set the clock for the first fresh module
-                // after a new game or a load; later modules carry it on.
-                if (_clockStartPending && context == ModuleLoadContext::FreshModule) {
-                    const ModuleInfo &info = destination->info();
-                    _minutesPerHour = info.minutesPerHour == 0 ? 5 : static_cast<uint8_t>(info.minutesPerHour);
-                    _worldTimeMilliseconds =
-                        calendarDayIndex(info.startYear, info.startMonth, info.startDay) * millisecondsPerWorldDay() +
-                        static_cast<uint64_t>(std::clamp(info.startHour, 0, 23)) * _minutesPerHour * 60000u;
-                    _worldTimeFraction = 0.0;
-                }
-                _clockStartPending = false;
-
-                // Structural construction is complete and the destination module
-                // is now the authoritative script caller. Authored gameplay begins
-                // here; failures from this point are terminal rather than rolled
-                // back as if arbitrary NWScript mutation were transactional. The
-                // creatures run their creation scripts on the area's first update,
-                // after the events the load has queued.
-
-                // Only a session without a player character gets the default
-                // party; one whose controlled companion was taken out keeps its
-                // parked player character.
-                if (_party.isEmpty() && !_party.actualPlayer()) {
-                    loadDefaultParty();
-                }
-                // A companion or puppet that followed the party here is
-                // made again from the record it left with. A follower whose
-                // creature was destroyed is still listed with the party, and
-                // comes back from its roster record. The party's puppets are
-                // made again here too, before the area places the party.
-                retireTravellingCompanions(travellingCompanions);
-                _party.respawnVacantFollowers();
-                for (int puppet : _party.persistedState().puppetIds) {
-                    _party.getAvailablePuppet(puppet, true);
-                }
-
-                // The game makes restored effects, actions and events visible before
-                // authored OnLoad/OnEnter scripts inspect or mutate them. Binding
-                // remains explicit and graph-local; only publication moves ahead
-                // of the entry hooks.
-                //
-                // A restored world names the party's representations by party
-                // identity. The roster is bound on every path by now - rebuilt
-                // from the save on a disk load, carried over on a revisit - so
-                // each one claims its identity before saved values bind
-                // through it.
-                if (restoringSavedWorld) {
-                    registerSavedPartyIdentities(
-                        *ifo, SerializedIdentityContext::moduleGraph(name));
-                }
-                bindSavedRuntimeState();
-
-                restorePartyTransitionState(partyTransitionState);
-                publishSavedRuntimeState();
-
-                // Whether the world came from persisted state decides what gets
-                // restored, not whether the module's authored entry hook runs.
-                // Content relies on that hook every time it is entered, including
-                // when revisiting a module whose world state is restored. It runs
-                // as an event after the area's creature entries.
-                destination->signalLoaded();
-
-                // The party is formed anew in the destination: a place that names
-                // no one does not come along, the first member there leads, and
-                // a party carried over is formed again from its members. The
-                // creature under control takes the party's items, each
-                // announced once; only then do the other members' carried
-                // items join, and a companion leading the party takes the
-                // shared inventory.
-                _party.removeVacantMembers();
-                _party.takeItemsOnModuleLoad();
-                signalPartyEquipment();
-                if (partyCarriedOver) {
-                    _party.formAgainOnModuleLoad();
-                }
-                if (_party.player() && _party.getLeader() != _party.player()) {
-                    _party.passItemsToLeader();
-                }
-                destination->loadParty(
-                    entry,
-                    preservesSavedPlacement(context) && !prepared.placesPartyAtEntry);
-                if (!stillCurrent()) {
-                    return;
-                }
-                signalKeptEquippedOnLoad();
-
-                info("Module '" + name + "' loaded successfully");
-                deleteSaveGroupOnEnter(name);
-                if (!initialSaveRestore) {
-                    queueAutosaveOnEnter(name);
-                }
-                // The area checkpoint (CO-OP_DESIGN.md "Party wipe"): every area
-                // entry, loads included, so "Retry this area" always has one.
-                // Not for a co-op client, whose world is the host's.
-                _checkpointOnEnterPending = !(_coop && _coop->isClient());
-
-                if (_loadScreen) {
-                    _loadScreen->setProgress(100);
-                }
-                render();
-
-                // The area's music replaces any menu music. It starts on arrival.
-                playMusic("");
-                _areaMusic.load(_module->area());
-
-                _globalFade.finishLoading(arrival);
-                if (!isConversationActive()) {
-                    openInGame();
-                }
-                loaded = true;
-                // A module whose area declares a minigame starts it (co-op
-                // replicated MinigameSession).
-                if (_module && _module->area() && _module->area()->hasMinigame()) {
-                    startMiniGame();
-                }
-            } catch (const std::exception &e) {
-                error("Failed loading module '" + name + "': " + std::string(e.what()));
-                // Source retirement is the commit boundary for an ordinary
-                // transition, just as resetGame is for a disk load. Authored or
-                // otherwise post-commit failure cannot resurrect the old world;
-                // retire the partial destination and land somewhere deliberate.
-                retireToMainMenu();
+        try {
+            more = runLoadStage(*load, until);
+        } catch (const LoadAbandonedException &) {
+            if (!load->screenUp) {
+                throw;
             }
-        });
+            info(LogChannel::Loading, "Module '%s' was given up part-way: the application is quitting", name);
+            retireToMainMenu();
+        } catch (const std::exception &e) {
+            if (!load->screenUp) {
+                throw;
+            }
+            error("Failed loading module '" + name + "': " + std::string(e.what()), LogChannel::Loading);
+            // Source retirement is the commit boundary for an ordinary
+            // transition, just as resetGame is for a disk load. Authored or
+            // otherwise post-commit failure cannot resurrect the old world;
+            // retire the partial destination and land somewhere deliberate.
+            retireToMainMenu();
+        }
+        if (!more && load->screenUp) {
+            endLoadingScreen();
+        }
+    } catch (const LoadAbandonedException &) {
+        // Only the loading screen's first frame comes before the commit. A
+        // module load has committed nothing yet and stays where it was; a
+        // restored save is retired as after a failed load.
+        info(LogChannel::Loading, "Module '%s' was given up before it started: the application is quitting", name);
+        if (!load->commitStarted) {
+            _screen = load->sourceScreen;
+        } else {
+            retireToMainMenu();
+        }
+        load->loaded = false;
+        more = false;
     } catch (const std::exception &e) {
         error("Module load escaped its failure boundary for '" + name +
-              "': " + e.what());
-        if (!commitStarted) {
+                  "': " + e.what(),
+              LogChannel::Loading);
+        if (!load->commitStarted) {
             // Loading-screen preparation precedes runtime/resource commit. Its
             // presentation work is reversible without a parallel scene: the
             // authoritative source world remains the current session.
-            _screen = sourceScreen;
+            _screen = load->sourceScreen;
         } else {
             // A terminal-path dependency failed while retiring the published
             // destination. Do not expose a blank or resurrected old world.
             retireToMainMenu();
         }
+        load->loaded = false;
+        more = false;
+    }
+    if (!more && _load == load) {
+        _load.reset();
+    }
+    return more;
+}
+
+// How long a step that gives its frames back to the main loop reads rooms
+// for: a frame is then drawn at about the rate a load's own frames are.
+static constexpr std::chrono::milliseconds kLoadStepBudget {25};
+
+bool Game::runLoadStage(ModuleLoad &load, std::optional<std::chrono::steady_clock::time_point> until) {
+    R_PROFILE_ZONE("Game::runLoadStage");
+    if (load.stage == ModuleLoad::Stage::Leaving) {
+        if (_module && !leaveSourceModule(load)) {
+            return false;
+        }
+        // The last point the load can be given up at with nothing changed.
+        // The transition it answers must still be the one the game stands
+        // by: the leaving work ran authored script.
+        if (load.request && (load.request->session != _runtimeSessionGeneration || !isCurrentModule(load.request->source))) {
+            debug(LogChannel::Loading, "Transition to '%s' was let go after its leaving work", load.name);
+            return false;
+        }
+        load.partyCarriedOver = _module && !load.initialSaveRestore;
+        load.sourceScreen = _screen;
+        beginLoadingScreen(load.name);
+        load.screenUp = true;
+        commitDestination(load);
+        load.session = _runtimeSessionGeneration;
+        load.stage = ModuleLoad::Stage::Rooms;
+    }
+    if (load.stage == ModuleLoad::Stage::Rooms) {
+        // Each room's model and walkmesh is read here, with no module and no
+        // scene yet to put it in: what a step leaves behind is held by the
+        // resource caches alone, and building the area finds it there.
+        while (load.roomsRead < load.rooms.size()) {
+            if (until && std::chrono::steady_clock::now() >= *until) {
+                return true;
+            }
+            const std::string &room = load.rooms[load.roomsRead++];
+            _services.resource.models.get(room);
+            _services.resource.walkmeshes.get(room, ResType::Wok);
+            if (!until) {
+                loadYield();
+            }
+        }
+        load.endPhase("reading the rooms");
+        load.stage = ModuleLoad::Stage::Building;
+    }
+    buildDestination(load);
+    return false;
+}
+
+// Exit scripts are part of the source module's last observable state. The
+// resulting working state remains a candidate until the resource/runtime
+// commit; a capture failure leaves the source graph authoritative.
+bool Game::leaveSourceModule(ModuleLoad &load) {
+    R_PROFILE_ZONE("Game::leaveSourceModule");
+    auto &prepared = load.prepared;
+    const std::string &name = load.name;
+    auto &entry = load.entry;
+    const bool initialSaveRestore = load.initialSaveRestore;
+    const bool resourcesCommitted = load.resourcesCommitted;
+    auto &sourceWorkingState = load.sourceWorkingState;
+    auto &partyTransitionState = load.partyTransitionState;
+    auto &travellingCompanions = load.travellingCompanions;
+    const auto endPhase = [&load](const char *phase) { load.endPhase(phase); };
+    // The loading picture comes up before the leaving work, which would
+    // otherwise hold the last frame of the module being left. Only the
+    // picture: the module keeps its screen and its sounds until it has
+    // been left, so its exit script finds them as it always has, and a
+    // load given up here has changed nothing.
+    try {
+        if (!_loadPictureUp) {
+            showLoadingPicture(name);
+        }
+    } catch (const LoadAbandonedException &) {
+        info(LogChannel::Loading, "Module '%s' was given up before it started: the application is quitting", name);
+        return false;
+    } catch (const std::exception &e) {
+        error("Failed showing the loading picture for module '" + name + "': " + e.what(), LogChannel::Loading);
+        return false;
+    }
+    // In TSL leaving a module counts no confusion as still at work, so
+    // each confusion power is offered again.
+    if (isTSL()) {
+        for (const auto &global : kConfusionActiveGlobals) {
+            setGlobalNumber(global, 0);
+        }
+    }
+    try {
+        _module->area()->runOnExitScript();
+    } catch (const std::exception &e) {
+        error("Source module exit script failed: " + std::string(e.what()), LogChannel::Loading);
+        return false;
+    }
+    clearDepartingActions();
+    // A console-chosen leader does not take local orders past the module.
+    _party.forgetConsoleLeader();
+    sourceWorkingState = prepareCurrentModuleWorkingState(name);
+    if (!sourceWorkingState) {
         return false;
     }
 
-    // However long that took, none of it was time the game world lived
-    // through. Whoever drives the frame clock has to start a new epoch before
-    // the next update, or the whole load lands on the world as one enormous
-    // step. The world clock does not run during a load either.
-    _timingDiscontinuity = true;
-    _worldClockSample.reset();
-    return loaded;
+    try {
+        partyTransitionState = captureResidentPartyActions();
+        travellingCompanions = captureTravellingCompanions();
+    } catch (const std::exception &e) {
+        error(
+            "Unable to snapshot Party transition state: " +
+                std::string(e.what()),
+            LogChannel::Loading);
+        return false;
+    }
+
+    // Re-entering the same module must inspect the snapshot just captured,
+    // not the previously committed visit, and a module that discards its
+    // own saved state on entry is built afresh. Other destinations are
+    // unaffected because the candidate changed only the source archive
+    // and the discarded group. The director is asked all the same, now
+    // that the state the game enters with is settled: a destination
+    // prepared from anything else is prepared again here, with the exit
+    // script already run and the module being left still whole.
+    //
+    // A candidate whose resources are already committed has nothing left
+    // to inspect: restoreSaveLoad moved them into its commit, and only
+    // reaches here with no module to leave. This check is also the last
+    // point before the commit where the mounted sources may change. The
+    // entry autosave below publishes without adopting, which keeps it
+    // that way: if anything mounted after it, the commit's own refusal
+    // would fire with the source session already ended, and the catch
+    // would retire to the main menu even though the director kept the
+    // module being left whole.
+    if (boost::iequals(_module->name(), name) ||
+        modulesDiscardedOnEntering(name).count(boost::to_lower_copy(name)) > 0 ||
+        (!resourcesCommitted &&
+         _services.resource.director.isPreparationStale(
+             *prepared.resources, sourceWorkingState))) {
+        try {
+            prepared = prepareDestinationModule(
+                name, initialSaveRestore, sourceWorkingState);
+        } catch (const std::exception &e) {
+            error("Failed preparing snapshotted module '" + name +
+                      "': " + e.what(),
+                  LogChannel::Loading);
+            return false;
+        }
+    }
+
+    // Entering a module can write the autosave first, from the state the
+    // game is leaving and before the destination exists, so loading it
+    // enters the module again.
+    if (autosavesOnEntering(name)) {
+        writeEntryAutosave(prepared, entry, sourceWorkingState);
+    }
+    endPhase("leaving the source module");
+    return true;
+}
+
+void Game::commitDestination(ModuleLoad &load) {
+    R_PROFILE_ZONE("Game::commitDestination");
+    auto &prepared = load.prepared;
+    const std::string &name = load.name;
+    const bool resourcesCommitted = load.resourcesCommitted;
+    auto &sourceWorkingState = load.sourceWorkingState;
+    const auto endPhase = [&load](const char *phase) { load.endPhase(phase); };
+    bool &commitStarted = load.commitStarted;
+    commitStarted = true;
+    _globalFade.request(GlobalFade::Direction::Out);
+    endSourceSession(name);
+    // No conversation speaks from a module start, a transition's
+    // or a save's, until the player arrives.
+    closeDialogGate();
+
+    if (!resourcesCommitted) {
+        _services.resource.director.commitModuleLoad(
+            std::move(prepared.resources));
+    }
+    // The module's resources are now the destination's: a resref
+    // scanned before may name other content.
+    _coopScriptAnalysis.reset();
+
+    // Resource publication is the only fallible destination commit.
+    // Adopt the frozen source snapshot only after it succeeds, so a
+    // destination that never publishes does not alter working state.
+    if (sourceWorkingState) {
+        _services.resource.director.adoptSaveWorkingState(
+            std::move(sourceWorkingState));
+    }
+
+    loadInGameMenus();
+    endPhase("loading screen, resources and menus");
+
+    if (_loadScreen) {
+        _loadScreen->setProgress(50);
+    }
+    render();
+    presentLoadFrame();
+
+    if (auto layout = _services.resource.layouts.get(resource::generated::parseIFO(*prepared.ifo).Mod_Entry_Area)) {
+        for (const auto &room : layout->rooms) {
+            load.rooms.push_back(room.name);
+        }
+    }
+}
+
+void Game::buildDestination(ModuleLoad &load) {
+    R_PROFILE_ZONE("Game::buildDestination");
+    auto &prepared = load.prepared;
+    const std::string &name = load.name;
+    auto &entry = load.entry;
+    const bool initialSaveRestore = load.initialSaveRestore;
+    auto &partyTransitionState = load.partyTransitionState;
+    auto &travellingCompanions = load.travellingCompanions;
+    const auto endPhase = [&load](const char *phase) { load.endPhase(phase); };
+    const bool partyCarriedOver = load.partyCarriedOver;
+    bool &loaded = load.loaded;
+    const auto loadStart = load.loadStart;
+    _visualEffectPresenter.clear();
+    _services.scene.graphs.get(kSceneMain).clear();
+    // The area left is gone by now, with its objects and effects, so its
+    // nodes can go too. The party's are still held.
+    _services.scene.graphs.get(kSceneMain).releaseUnheldNodes();
+    // A module starts with no conversation under way or asked for.
+    setDialogUnderWay(false);
+    dropConversationRequest();
+    _conversationRequestAdmitted = false;
+    if (isTSL()) {
+        _mouseLookHeld = false;
+    }
+
+    const auto &ifo = prepared.ifo;
+    ModuleLoadContext context = prepared.context;
+    bool restoringSavedWorld = restoresSavedWorld(context);
+
+    // Every module start takes its hour length from the module. A
+    // restored save has already set the calendar day and time of day
+    // from its own module record; any other start (a new game or a
+    // transition) keeps the day and time of day the world had and
+    // counts them in the destination's hours.
+    if (!initialSaveRestore) {
+        restoreWorldTime(*ifo, worldTimeDay(), worldTimeOfDay());
+    }
+
+    publishDestinationModule(name, *ifo, restoringSavedWorld);
+    _fadeArrival = _globalFade.beginArrival();
+    _fadeArrivalModule = _module;
+    auto destination = _module;
+    auto arrival = _fadeArrival;
+    auto stillCurrent = [&]() {
+        return destination == _module && arrival == _fadeArrival;
+    };
+    destination->load(
+        name,
+        *ifo,
+        *prepared.are,
+        *prepared.git,
+        restoringSavedWorld);
+    if (!stillCurrent()) {
+        return;
+    }
+    if (_coop) {
+        // GIT objects exist and no script has run: co-op load keys.
+        _coop->onModuleStructureLoaded();
+    }
+    _loadedModules.insert(std::make_pair(name, destination));
+
+    // The IFO start fields set the clock for the first fresh module
+    // after a new game or a load; later modules carry it on.
+    if (_clockStartPending && context == ModuleLoadContext::FreshModule) {
+        const ModuleInfo &info = destination->info();
+        _minutesPerHour = info.minutesPerHour == 0 ? 5 : static_cast<uint8_t>(info.minutesPerHour);
+        _worldTimeMilliseconds =
+            calendarDayIndex(info.startYear, info.startMonth, info.startDay) * millisecondsPerWorldDay() +
+            static_cast<uint64_t>(std::clamp(info.startHour, 0, 23)) * _minutesPerHour * 60000u;
+        _worldTimeFraction = 0.0;
+    }
+    _clockStartPending = false;
+    endPhase("building the area");
+
+    // Structural construction is complete and the destination module
+    // is now the authoritative script caller. Authored gameplay begins
+    // here; failures from this point are terminal rather than rolled
+    // back as if arbitrary NWScript mutation were transactional. The
+    // creatures run their creation scripts on the area's first update,
+    // after the events the load has queued.
+
+    // Only a session without a player character gets the default
+    // party; one whose controlled companion was taken out keeps its
+    // parked player character.
+    if (_party.isEmpty() && !_party.actualPlayer()) {
+        loadDefaultParty();
+    }
+    // A companion or puppet that followed the party here is
+    // made again from the record it left with. A follower whose
+    // creature was destroyed is still listed with the party, and
+    // comes back from its roster record. The party's puppets are
+    // made again here too, before the area places the party.
+    retireTravellingCompanions(travellingCompanions);
+    _party.respawnVacantFollowers();
+    for (int puppet : _party.persistedState().puppetIds) {
+        _party.getAvailablePuppet(puppet, true);
+    }
+
+    // The game makes restored effects, actions and events visible before
+    // authored OnLoad/OnEnter scripts inspect or mutate them. Binding
+    // remains explicit and graph-local; only publication moves ahead
+    // of the entry hooks.
+    //
+    // A restored world names the party's representations by party
+    // identity. The roster is bound on every path by now - rebuilt
+    // from the save on a disk load, carried over on a revisit - so
+    // each one claims its identity before saved values bind
+    // through it.
+    if (restoringSavedWorld) {
+        registerSavedPartyIdentities(
+            *ifo, SerializedIdentityContext::moduleGraph(name));
+    }
+    bindSavedRuntimeState();
+
+    restorePartyTransitionState(partyTransitionState);
+    publishSavedRuntimeState();
+
+    // Whether the world came from persisted state decides what gets
+    // restored, not whether the module's authored entry hook runs.
+    // Content relies on that hook every time it is entered, including
+    // when revisiting a module whose world state is restored. It runs
+    // as an event after the area's creature entries.
+    destination->signalLoaded();
+
+    // The party is formed anew in the destination: a place that names
+    // no one does not come along, the first member there leads, and
+    // a party carried over is formed again from its members. The
+    // creature under control takes the party's items, each
+    // announced once; only then do the other members' carried
+    // items join, and a companion leading the party takes the
+    // shared inventory.
+    _party.removeVacantMembers();
+    _party.takeItemsOnModuleLoad();
+    signalPartyEquipment();
+    if (partyCarriedOver) {
+        _party.formAgainOnModuleLoad();
+    }
+    if (_party.player() && _party.getLeader() != _party.player()) {
+        _party.passItemsToLeader();
+    }
+    destination->loadParty(
+        entry,
+        preservesSavedPlacement(context) && !prepared.placesPartyAtEntry);
+    if (!stillCurrent()) {
+        return;
+    }
+    signalKeptEquippedOnLoad();
+    endPhase("party and saved state");
+
+    info(LogChannel::Loading, "Module '%s' loaded in %d ms", name, toMillis(std::chrono::steady_clock::now() - loadStart));
+    deleteSaveGroupOnEnter(name);
+    if (!initialSaveRestore) {
+        queueAutosaveOnEnter(name);
+    }
+    // The area checkpoint (CO-OP_DESIGN.md "Party wipe"): every area
+    // entry, loads included, so "Retry this area" always has one.
+    // Not for a co-op client, whose world is the host's.
+    _checkpointOnEnterPending = !(_coop && _coop->isClient());
+
+    if (_loadScreen) {
+        _loadScreen->setProgress(100);
+    }
+    render();
+    presentLoadFrame();
+    debug(LogChannel::Loading, "Module '%s' showed %d frames while loading, the longest gap %d ms",
+          name, _loadFrames, toMillis(_longestLoadGap));
+
+    // The area's music replaces any menu music. It starts on arrival.
+    playMusic("");
+    _areaMusic.load(_module->area());
+
+    _globalFade.finishLoading(arrival);
+    if (!isConversationActive()) {
+        openInGame();
+    }
+    loaded = true;
+    // A module whose area declares a minigame starts it (co-op
+    // replicated MinigameSession).
+    if (_module && _module->area() && _module->area()->hasMinigame()) {
+        startMiniGame();
+    }
 }
 
 void Game::retireActiveModuleRuntime() {
@@ -3376,6 +3880,8 @@ void Game::retireActiveModuleRuntime() {
     _mineSighted = false;
     _enemySightingHold = 0.0f;
     _mineSightingHold = 0.0f;
+    _enemySightedInPause = false;
+    _mineSightedInPause = false;
     _lastRenderedSceneOutput = nullptr;
     _runtimeSessionPlayable = false;
 
@@ -3439,7 +3945,7 @@ void Game::retireRuntimeSession() {
     // an invariant violation; the local request owner in processPendingSave()
     // still remains responsible for terminalization.
     if (_saveInProgress) {
-        error("Runtime session retirement re-entered synchronous save execution");
+        error("Runtime session retirement re-entered synchronous save execution", LogChannel::Game);
     }
     if (_pendingSave) {
         auto request = std::move(*_pendingSave);
@@ -3460,6 +3966,7 @@ void Game::retireRuntimeSession() {
     _fadeArrivalModule.reset();
     _runtimeSessionPlayable = false;
     _screen = Screen::None;
+    _containerPointerReturn.reset();
     _stationReturnScreens.clear();
     releasePopupsUnderStation();
     _lastRenderedSceneOutput = nullptr;
@@ -3473,19 +3980,21 @@ void Game::retireRuntimeSession() {
         _conversation->cleanupForModuleTransition();
         _conversation = nullptr;
     }
+    // A conversation cut off here gives back the pointer its lines hid.
+    _conversationHidesPointer = false;
 
     _services.audio.mixer.stopAll();
     _music.reset();
     _loadMusic.reset();
-    _loadComesWithMovies = false;
     _movie.reset();
     _musicResRef.clear();
     _fadingAudio.clear();
+    _moduleTransitionMovies.clear();
     _movieQueue.clear();
-    _queuedMoviesPlaying = std::queue<QueuedMovie>();
-    while (!_moduleTransitionMovies.empty()) {
-        _moduleTransitionMovies.pop();
-    }
+    _scriptMovies.clear();
+    _unskippableScriptMovies.clear();
+    _evilEndingInProgress = false;
+    _endingMusic.reset();
     // A script waiting at a movie belongs to the session left, and never goes
     // on; nor does what was held for it.
     if (_scriptRunner) {
@@ -3531,6 +4040,9 @@ void Game::retireRuntimeSession() {
     _container.reset();
     _storeGUI.reset();
     _partySelect.reset();
+    // The next session's screens load their layouts afresh, without the
+    // controls and handlers these screens added to them.
+    _services.gui.guis.clear();
 
     if (_map) {
         _map->retireRuntimeSession();
@@ -3553,22 +4065,22 @@ void Game::retireRuntimeSession() {
     // allocated, but every exact runtime incarnation becomes semantically dead
     // before the registry is emptied and numeric IDs may restart.
     while (!_objectById.empty()) {
-        // Copy: unregistering erases the map node that owns the reference.
+        // A copy: unregistering erases the entry, then still uses the object.
         auto object = _objectById.begin()->second;
         unregisterRuntimeObject(object);
     }
     retireSavedObjectGraph();
+    // The session's nodes go with it, but for any something still holds.
+    _services.scene.graphs.get(kSceneMain).releaseUnheldNodes();
     _publishedRuntimeObjectIds.clear();
     _nextObjectId = kFirstRuntimeObjectId;
     _effectIds.reset();
     _worldTimeMilliseconds = 0;
     _minutesPerHour = kDefaultMinutesPerHour;
     _worldTimeFraction = 0.0;
-    _worldClockSample.reset();
     _clockStartPending = true;
 
-    _nextModule.clear();
-    _nextEntry.clear();
+    dropScheduledTransition();
     _atStableSavePoint = false;
 }
 
@@ -3593,6 +4105,7 @@ void Game::resetGame() {
     _hostileHilites.clear();
     _nearestObjects.clear();
     _tutorialPending.reset();
+    _tutorialsReplaced.clear();
     if (_tutorial) {
         _tutorialPopup->hide();
         finishTutorialWindow(false);
@@ -3630,6 +4143,7 @@ void Game::resetGame() {
  * half-torn-down session are raised while the old one is still authoritative.
  */
 Game::PreparedSaveLoad Game::prepareSaveLoad(const resource::SaveSlotDescriptor &slot) {
+    R_PROFILE_ZONE("Game::prepareSaveLoad");
     PreparedSaveLoad prepared;
     prepared.session = _services.resource.director.prepareGameLoad(slot);
 
@@ -3706,7 +4220,10 @@ Game::PreparedSaveLoad Game::prepareSaveLoad(const resource::SaveSlotDescriptor 
 }
 
 bool Game::loadGame(const resource::SaveSlotDescriptor &slot) {
-    info(str(boost::format("Loading savegame '%s'") % slot.directory.filename().string()));
+    R_PROFILE_ZONE("Game::loadGame");
+    assert(!isTransitionPending() && "a save restored while a transition is under way");
+    info(LogChannel::Loading, "Loading savegame '%s'", slot.directory.filename().string());
+    LoadEpochGuard loadEpochGuard {_timingDiscontinuity};
 
     // Resolve and validate the replacement before anything is given up. A
     // throw here leaves the current session and its mounts untouched, so the
@@ -3732,13 +4249,15 @@ bool Game::loadGame(const resource::SaveSlotDescriptor &slot) {
         // deliberate screen rather than the blank one an abandoned session
         // leaves behind.
         error("Failed restoring savegame '" +
-              slot.directory.filename().string() + "': " + std::string(e.what()));
+                  slot.directory.filename().string() + "': " + std::string(e.what()),
+              LogChannel::Loading);
         retireToMainMenu();
         return false;
     }
 }
 
 bool Game::restoreSaveLoad(PreparedSaveLoad prepared) {
+    R_PROFILE_ZONE("Game::restoreSaveLoad");
     const NFO &nfo = prepared.nfo;
     _cheatUsed = nfo.cheatUsed;
     captureSaveResourceShadow({SaveResourceKind::Nfo, {}}, *prepared.saveInfo);
@@ -3762,7 +4281,7 @@ bool Game::restoreSaveLoad(PreparedSaveLoad prepared) {
             reputesState = _services.game.reputes.parse(*reputesGff);
         }
     } catch (const std::exception &e) {
-        warn("Game: invalid repute.fac: " + std::string(e.what()));
+        warn("Game: invalid repute.fac: " + std::string(e.what()), LogChannel::Resources);
     }
     if (!reputesState) {
         reputesState = _services.game.reputes.baseState();
@@ -3964,7 +4483,7 @@ void Game::deserializeParty(
                 pcGff = decodeSaveGff(
                     _services.resource.director.findSaveWorking(ResourceId("pc", ResType::Utc)));
             } catch (const std::exception &e) {
-                warn("Game: invalid pc.utc: " + std::string(e.what()));
+                warn("Game: invalid pc.utc: " + std::string(e.what()), LogChannel::Resources);
             }
         }
     }
@@ -4163,10 +4682,18 @@ Game::PartyTable Game::parsePartyTable(const resource::Gff &ptGff) const {
         }
         state.selectedPlanet = galaxy->getInt("GlxyMapSelPnt", -1);
     }
-    state.mapDisabled = ptGff.getBool("PT_DISABLEMAP");
-    state.regenerationDisabled = ptGff.getBool("PT_DISABLEREGEN");
-    state.forfeitViolation = ptGff.getInt("FORFEITVIOL");
-    state.forfeitConditions = ptGff.getInt("FORFEITCONDS");
+    // TSL keeps whether the map and regeneration are disabled in the last
+    // entry of the base items' cost multipliers.
+    if (const auto multipliers = ptGff.getList("PT_COST_MULT_LIS"); !multipliers.empty()) {
+        state.mapDisabled = multipliers.back()->getBool("PT_DISABLEMAP");
+        state.regenerationDisabled = multipliers.back()->getBool("PT_DISABLEREGEN");
+    }
+    // TSL keeps the party's forfeit conditions, and the one last broken, in
+    // the side deck's last entry.
+    if (const auto sideDeck = ptGff.getList("PT_PAZSIDELIST"); !sideDeck.empty()) {
+        state.forfeitViolation = sideDeck.back()->getInt("FORFEITVIOL");
+        state.forfeitConditions = sideDeck.back()->getInt("FORFEITCONDS");
+    }
 
     for (const auto &entry : ptGff.getList("PT_DLG_MSG_LIST")) {
         table.dialogMessages.push_back(
@@ -4176,7 +4703,7 @@ Game::PartyTable Game::parsePartyTable(const resource::Gff &ptGff) const {
     auto logMessage = [](const Gff &entry, const char *colorLabel, const char *typeLabel, const char *textLabel,
                          MessageLog::Buffer buffer) {
         uint8_t color = 0;
-        uint32_t type = 0;
+        uint32_t type = MessageLog::kDebugInfoMessageType;
         entry.readByte(color, colorLabel);
         entry.readDword(type, typeLabel);
         return MessageLog::Entry {
@@ -4231,19 +4758,17 @@ void Game::deserializeGalaxyMap(resource::Gff &ptGff) {
 void Game::deserializePazaakPartyTable(resource::Gff &ptGff) {
     const auto &pazaakCards = ptGff.getList("PT_PAZAAKCARDS");
     const auto &pazaakSide = ptGff.getList("PT_PAZSIDELIST");
-    // Each title stores its own number of ownership entries, so the saved table
-    // is accepted at either authored length and the card-type ID range follows
-    // from it.
-    size_t expectedCards = isTSL() ? Party::kK2PazaakCardCount : Party::kK1PazaakCardCount;
-    size_t cardTypes = expectedCards - 1;
-    if (pazaakCards.size() == expectedCards &&
+    // The saved list holds a count of each of the title's card types, then
+    // one more entry that is not a card and stays out of the collection.
+    const size_t cardTypes = isTSL() ? Party::kK2PazaakCardTypes : Party::kK1PazaakCardTypes;
+    if (pazaakCards.size() == cardTypes + 1 &&
         pazaakSide.size() == Party::kK1PazaakSideDeckSize) {
         Party::PazaakCardCounts counts {};
         Party::PazaakSideDeck sideDeck;
         bool valid = true;
-        for (size_t i = 0; i < expectedCards; ++i) {
+        for (size_t i = 0; i < cardTypes; ++i) {
             counts[i] = pazaakCards[i]->getInt("PT_PAZAAKCOUNT", -1);
-            valid = valid && counts[i] >= 0 && counts[i] <= 255;
+            valid = valid && counts[i] >= 0;
         }
         bool allEmpty = true;
         bool allSelected = true;
@@ -4264,12 +4789,12 @@ void Game::deserializePazaakPartyTable(resource::Gff &ptGff) {
             }
         }
         if (valid) {
-            _party.setPazaakData(std::move(counts), std::move(sideDeck), expectedCards);
+            _party.setPazaakData(std::move(counts), std::move(sideDeck), cardTypes);
         } else {
-            warn("Game: invalid Pazaak state in PARTYTABLE.res");
+            warn("Game: invalid Pazaak state in PARTYTABLE.res", LogChannel::Loading);
         }
     } else if (!pazaakCards.empty() || !pazaakSide.empty()) {
-        warn("Game: invalid Pazaak list sizes in PARTYTABLE.res");
+        warn("Game: invalid Pazaak list sizes in PARTYTABLE.res", LogChannel::Loading);
     }
 
 }
@@ -4328,11 +4853,11 @@ std::shared_ptr<Creature> Game::materializeRosterCreature(
             _services.resource.director.findSaveWorking(
                 ResourceId(name, ResType::Utc)));
     } catch (const std::exception &e) {
-        warn("Game: invalid " + name + ".utc: " + std::string(e.what()));
+        warn("Game: invalid " + name + ".utc: " + std::string(e.what()), LogChannel::Resources);
         return nullptr;
     }
     if (!record) {
-        warn("Game: missing " + name + ".utc");
+        warn("Game: missing " + name + ".utc", LogChannel::Resources);
         return nullptr;
     }
 
@@ -4412,7 +4937,7 @@ void Game::deserializePartyMembers(resource::Gff &ptGff) {
     auto addMember = [&](resource::Gff &memberGff) {
         int32_t npc = -1;
         if (!memberGff.readInt(npc, "PT_MEMBER_ID")) {
-            warn("Game: missing PT_MEMBER_ID");
+            warn("Game: missing PT_MEMBER_ID", LogChannel::Loading);
             return;
         }
         if (_party.isMember(npc)) {
@@ -4424,7 +4949,7 @@ void Game::deserializePartyMembers(resource::Gff &ptGff) {
             _party.player() != _party.actualPlayer();
         auto member = controlled ? _party.player() : _party.getAvailableMember(npc, true);
         if (!member) {
-            warn("Game: NPC is not available: " + std::to_string(npc));
+            warn("Game: NPC is not available: " + std::to_string(npc), LogChannel::Loading);
             return;
         }
         if (!controlled) {
@@ -4461,11 +4986,19 @@ void Game::deserializePartyMembers(resource::Gff &ptGff) {
     }
 }
 
+// A saved sort the journal's screen offers is taken; without one, the sort
+// last chosen stays.
 void Game::deserializeJournal(const resource::Gff &ptGff) {
+    if (ptGff.has("JNL_SortOrder")) {
+        const int sortOrder = ptGff.getInt("JNL_SortOrder");
+        if (sortOrder >= 0 && sortOrder < Journal::kSortOrderCount) {
+            _journal.setSortOrder(sortOrder);
+        }
+    }
     for (const auto &jnlEntry : ptGff.getList("JNL_Entries")) {
         std::string plotId(jnlEntry->getString("JNL_PlotID"));
         if (plotId.empty()) {
-            warn("Game: missing JNL_PlotID");
+            warn("Game: missing JNL_PlotID", LogChannel::Loading);
             continue;
         }
         int state = jnlEntry->getInt("JNL_State");
@@ -4533,40 +5066,100 @@ void Game::setCursorType(CursorType type) {
     _pointer->setType(type);
 }
 
+// Movies are listed and queued by their names in lower case.
+static bool listsMovie(const std::vector<std::string> &list, const std::string &movie) {
+    return std::find(list.begin(), list.end(), movie) != list.end();
+}
+
+// A script's movie shares one list with the movies of scheduled transitions:
+// it plays the movies still queued there first, then itself, and empties the
+// list. Area music set to play through movies plays on through the whole list
+// as the script's movie says.
 bool Game::playVideo(const std::string &name, bool streamingMusic) {
-    _moduleTransitionMovies = std::queue<std::string>();
-    // A script's movie empties the transition list when it ends.
-    _loadComesWithMovies = false;
-    return startVideo(name, streamingMusic);
+    const std::string movie = boost::to_lower_copy(name);
+    const bool listed = listsMovie(_moduleTransitionMovies, movie);
+    if (!listMovie(movie, _moduleTransitionMovies)) {
+        return false;
+    }
+    if (!listed) {
+        _movieQueue.push_back({movie, streamingMusic, true});
+    }
+    for (auto &queued : _movieQueue) {
+        if (listsMovie(_moduleTransitionMovies, queued.name)) {
+            queued.streamingMusic = streamingMusic;
+        }
+    }
+    // The transition then has no movies left for its load to come with.
+    _moduleTransitionMovies.clear();
+    playQueuedMovies();
+    return true;
 }
 
 // TSL's end scripts keep the games finished, by side, in this global.
 static constexpr char kGameCompleteGlobal[] = "GBL_GAME_COMPLETE";
+// KotOR's evil ending: its movie, and the music that starts with each list of
+// movies and plays once, at most until the credits end.
+static constexpr char kEvilEndingMovie[] = "55";
+static constexpr char kEvilEndingMusic[] = "evil_ending";
 
-// A global number holds a signed byte, so the record stops at the byte's top.
 void Game::tellGameCompleted() {
-    const int top = std::numeric_limits<int8_t>::max();
-    setGlobalNumber(kGameCompleteGlobal, std::clamp(_options.game.gameCompleted, 0, top));
+    setGlobalNumber(kGameCompleteGlobal, std::clamp(_options.game.gameCompleted, 0, kMaxGlobalNumber));
 }
 
 void Game::queueMovie(const std::string &name, bool skippable) {
-    const bool queued = std::any_of(_movieQueue.begin(), _movieQueue.end(), [&name](const auto &movie) {
-        return movie.name == name;
-    });
-    if (!queued) {
-        _movieQueue.push_back(QueuedMovie {name, skippable});
+    const size_t listed {_scriptMovies.size()};
+    if (listMovie(name, _scriptMovies) && _scriptMovies.size() > listed && !skippable) {
+        _unskippableScriptMovies.insert(_scriptMovies.back());
     }
 }
 
+// The script's movies play ahead of the movies waiting for a transition's
+// module, which stay queued for it.
 bool Game::playMovieQueue() {
-    for (auto &movie : _movieQueue) {
-        _queuedMoviesPlaying.push(std::move(movie));
+    if (!isTSL() && listsMovie(_scriptMovies, kEvilEndingMovie)) {
+        _evilEndingInProgress = true;
     }
-    _movieQueue.clear();
-    if (!_movie) {
-        playNextMovie();
+    std::deque<QueuedMovie> movies;
+    for (const auto &name : _scriptMovies) {
+        movies.push_back({name, false, _unskippableScriptMovies.count(name) == 0});
     }
+    _movieQueue.insert(_movieQueue.begin(), movies.begin(), movies.end());
+    _scriptMovies.clear();
+    _unskippableScriptMovies.clear();
+    playQueuedMovies();
     return static_cast<bool>(_movie);
+}
+
+void Game::playQueuedMovies() {
+    if (_movie) {
+        return;
+    }
+    if (_evilEndingInProgress) {
+        playEndingMusic();
+    }
+    playNextMovie();
+}
+
+// The ending music starts over, cutting off a conversation's track, and plays
+// once as movies do, at the movie volume, in place of the movies' own sound.
+void Game::playEndingMusic() {
+    if (_endingMusic) {
+        _endingMusic->stop();
+    }
+    _areaMusic.playDialogAmbientTrack({});
+    _endingMusic = _services.audio.mixer.playPending(_services.resource.audioClips.request(kEvilEndingMusic), AudioType::Movie, std::nullopt);
+}
+
+// The area's music starts, in TSL perhaps taking over the loading-screen
+// music, and any loading-screen music left ends. The loading screen has
+// already ended the menu music. A swoop race with music of its own plays it
+// over the area's.
+void Game::handAudioToArea() {
+    if (_musicResRef.empty()) {
+        _areaMusic.setNight(isNightTime());
+        _areaMusic.start();
+    }
+    stopLoadMusic();
 }
 
 // Stopping or switching music fades the old track (spec/c04_audio.md).
@@ -4617,13 +5210,23 @@ std::string Game::loadMusicForModule(const std::string &moduleName) {
     return _loadScreen ? _loadScreen->musicResRef(moduleName) : "";
 }
 
+// The menu music's short fade, which a loading screen waits out.
+static constexpr float kLoadScreenMenuMusicMilliseconds = 500.0f;
+
 // Every loading screen shown with music starts it: the menu music stops;
 // nothing starts while transition movies are listed for the load; music that
 // is there but not playing is resumed; else the set track starts, looping, in
 // the streamed music group, at that group's volume.
 void Game::startLoadMusic() {
-    playMusic("");
-    if (_loadComesWithMovies) {
+    // A loading screen ends the menu music, with or without music of its own,
+    // and waits its fade out before the load: the load runs no frames.
+    if (_music) {
+        waitOutMenuMusic(kLoadScreenMenuMusicMilliseconds, kLoadScreenMenuMusicMilliseconds);
+    }
+    _musicResRef.clear();
+    // A load while a transition's movies are listed stays silent, and leaves
+    // any loading-screen music as the movies hold it.
+    if (!_moduleTransitionMovies.empty()) {
         return;
     }
     if (_loadMusic) {
@@ -4653,24 +5256,32 @@ void Game::stopLoadMusic() {
     }
 }
 
-// The menu music fades out over 2500 ms; only the sound runs until 750 ms have
-// passed, and then the menu music stops at once.
-static constexpr uint32_t kMenuMusicFadeMilliseconds = 2500;
-static constexpr uint32_t kMenuMusicWaitMilliseconds = 750;
+// The menu music starts a fade over 2500 ms; only the sound runs until 750 ms
+// of real time have passed, and then the menu music stops at once.
+static constexpr float kMenuMusicFadeMilliseconds = 2500.0f;
+static constexpr float kMenuMusicWaitMilliseconds = 750.0f;
+
+void Game::fadeOutMenuMusic() {
+    waitOutMenuMusic(kMenuMusicFadeMilliseconds, kMenuMusicWaitMilliseconds);
+}
 
 // The wait is real time.
-void Game::fadeOutMenuMusic() {
+void Game::waitOutMenuMusic(float fadeMilliseconds, float waitMilliseconds) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
-    for (auto elapsed = milliseconds(0); elapsed < milliseconds(kMenuMusicWaitMilliseconds);
-         elapsed = duration_cast<milliseconds>(steady_clock::now() - start)) {
+    for (float elapsed = 0.0f; elapsed < waitMilliseconds;
+         elapsed = duration<float, std::milli>(steady_clock::now() - start).count()) {
         if (_music) {
-            _music->setGainScale(1.0f - static_cast<float>(elapsed.count()) / kMenuMusicFadeMilliseconds);
+            _music->setGainScale(std::max(1.0f - elapsed / fadeMilliseconds, 0.0f));
         }
         _services.audio.mixer.render();
         std::this_thread::sleep_for(milliseconds(1));
     }
-    playMusic("");
+    if (_music) {
+        _music->stop();
+        _music.reset();
+    }
+    _musicResRef.clear();
 }
 
 // Loading-screen music of the track asked for (ignoring case) leaves the
@@ -4982,6 +5593,7 @@ void Game::runDeathSequence() {
     _gameOver = true;
     // Every panel closes, a tutorial window about to open included.
     _tutorialPending.reset();
+    _tutorialsReplaced.clear();
     stopMovement();
     const Camera *view = getActiveCamera();
     const glm::mat4 viewTransform {view ? view->sceneNode()->absoluteTransform() : glm::mat4 {1.0f}};
@@ -5404,6 +6016,11 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
 }
 
 Game::~Game() {
+    // A transition that waits, or a load between two of its steps, ends by
+    // writing to the game. It is let go here, while all of the game is
+    // still there (upstream).
+    _transition.reset();
+    _load.reset();
     // The session destructor needs the script runner and other live game services.
     _coop.reset();
     // Take back the obstruction test given to the audio mixer, which calls into the game.
@@ -5431,8 +6048,12 @@ void Game::unregisterRuntimeObject(const std::shared_ptr<Object> &object) {
             action->markCancelled();
         }
     }
+    auto creature = std::dynamic_pointer_cast<Creature>(object);
+    if (creature) {
+        _combat.forget(*creature);
+    }
     object->_runtimeState = Object::RuntimeState::Retired;
-    if (auto creature = std::dynamic_pointer_cast<Creature>(object)) {
+    if (creature) {
         // A PartyTable binding denotes a live runtime object, not storage
         // ownership. Pointer-guarded clearing cannot disturb a replacement
         // that reused the same runtime number.
@@ -6001,7 +6622,6 @@ void Game::restoreWorldTime(
     // later days.
     _worldTimeMilliseconds = toWorldMilliseconds(pauseDay, pauseTime);
     _worldTimeFraction = 0.0;
-    _worldClockSample.reset();
 }
 
 void Game::reserveSavedObjectIds(
@@ -6258,6 +6878,13 @@ bool Game::isMiniGameActive() const {
     return _swoopRace.isActive() || _turret.isActive();
 }
 
+std::optional<glm::vec3> Game::miniGamePlayerPosition() const {
+    if (_minigameSession) {
+        return _minigameSession->player()->position;
+    }
+    return _turret.isActive() ? std::make_optional(_turret.position()) : std::nullopt;
+}
+
 void Game::addMotionBlurProgram(bool onPlayer) {
     ++_motionBlurPrograms;
     if (!onPlayer || _motionBlurPrograms != 1 || isMiniGameActive()) {
@@ -6293,24 +6920,13 @@ void Game::setForceSpeed(bool on) {
     _services.scene.graphs.get(kSceneMain).setSpeedBlur(on && _speedBlurWanted);
 }
 
-int Game::bestEAXLevel() const {
-    static constexpr int kStandardReverbEAXLevel = 2;
-    switch (_services.audio.context.reverbTier()) {
-    case ReverbTier::EaxReverb:
-        return AudioOptions::kMaxEAXLevel;
-    case ReverbTier::Reverb:
-        return kStandardReverbEAXLevel;
-    case ReverbTier::None:
-    default:
-        return 0;
-    }
+bool Game::environmentalEffectsAvailable() const {
+    return _services.audio.context.reverbTier() != ReverbTier::None;
 }
 
-void Game::setEAXLevel(int level) {
-    auto &audio = _options.audio;
-    audio.eaxLevel = std::clamp(level, 0, AudioOptions::kMaxEAXLevel);
-    const int effectiveLevel = audio.forceSoftware ? 0 : std::min(audio.eaxLevel, bestEAXLevel());
-    _services.audio.mixer.setReverbEnabled(effectiveLevel > 0);
+void Game::setEnvironmentalEffects(bool on) {
+    _options.audio.environmentalEffects = on;
+    _services.audio.mixer.setEffectsOn(on);
 }
 
 // TSL draws the blur only while Force Speed is on.
@@ -6504,7 +7120,7 @@ std::optional<float> Game::remainingEffectDuration(const EffectInstance &effect,
                          : -static_cast<float>(now - expiry) / millisecondsInSecond;
 }
 
-void Game::renderGUI() {
+void Game::setGUIProjection() {
     _services.graphics.uniforms.setGlobals([this](auto &globals) {
         globals.reset();
         globals.projection = glm::ortho(
@@ -6514,6 +7130,11 @@ void Game::renderGUI() {
             0.0f, 0.0f, 100.0f);
         globals.projectionInv = glm::inverse(globals.projection);
     });
+}
+
+void Game::renderGUI() {
+    R_PROFILE_ZONE("Game::renderGUI");
+    setGUIProjection();
     bool gameplayHUD = _screen == Screen::InGame || _screen == Screen::SwoopRace || _screen == Screen::Turret;
     if (_screen == Screen::InGame) {
         if (_cameraType == CameraType::ThirdPerson) {
@@ -6571,11 +7192,17 @@ void Game::renderGUI() {
         _services.gui.guis.tooltip().render();
     }
     // The credits cover everything, the fade included, and hide the pointer.
-    // The pointer also hides while the mouse turns the camera.
+    // The pointer also hides while the mouse turns the camera, and while a
+    // conversation's line hides it with the conversation on top and no
+    // message box over it.
     if (_credits) {
         _credits->render();
     } else {
-        _pointer->render(_options.graphics, relativeMouseMode());
+        // The loading screen has nothing to point at, and the pointer's
+        // position waits with the rest of the input until the load ends.
+        _pointer->render(_options.graphics,
+                         relativeMouseMode() || _screen == Screen::Loading ||
+                             (_conversationHidesPointer && _screen == Screen::Conversation && !topShownPopup()));
     }
     renderDeveloperOverlay();
 }
@@ -6697,7 +7324,7 @@ void Game::openDialogGate() {
 }
 
 void Game::advanceDialogGate(float dt) {
-    if (_dialogGateOpen && !_dialogGatePassed && !holdsWorld() && !_timeStopped && !_movie) {
+    if (_dialogGateOpen && !_dialogGatePassed && !_timeStopped && !_movie) {
         _dialogGateWait += dt;
     }
 }
@@ -6707,13 +7334,9 @@ void Game::settleFadeArrival() {
         return;
     }
     if (_fadeArrivalModule.lock() == _module && _module) {
-        // The area's music and ambient loop start on arrival, after the enter
-        // script and any movie it plays. Menu music keeps them suspended.
-        if (_musicResRef.empty()) {
-            _areaMusic.setNight(isNightTime());
-            _areaMusic.start();
-        }
-        stopLoadMusic();
+        // The area's sounds start on arrival, after the enter script and any
+        // movie it plays.
+        handAudioToArea();
         // Conversations may speak a second after arrival.
         openDialogGate();
         _globalFade.settleArrival(_fadeArrival);
@@ -7065,20 +7688,15 @@ void Game::updateMusic(float dt) {
         // requested tracks stay set and play once audio is unmuted.
         return;
     }
-    // Menu music decodes off the main thread (a whole track is hundreds of
-    // milliseconds of MP3 decoding) and starts once ready.
-    bool pending = false;
     if (_musicResRef.empty()) {
         return;
     }
     if (_music && _music->isPlaying()) {
         return;
     }
-    auto clip = (_musicClips ? *_musicClips : _services.resource.audioClips).getInBackground(_musicResRef, pending);
-    if (pending) {
-        return;
-    }
-    _music = _services.audio.mixer.play(std::move(clip), AudioType::Music, kMusicSoundGroup);
+    // The track is decoded on a worker and heard once it is ready (upstream
+    // playPending); our menu themes may name clips of their own.
+    _music = _services.audio.mixer.playPending((_musicClips ? *_musicClips : _services.resource.audioClips).request(_musicResRef), AudioType::Music, kMusicSoundGroup);
 }
 
 void Game::releaseInputOnModuleEntry() {
@@ -7086,31 +7704,184 @@ void Game::releaseInputOnModuleEntry() {
     _alternateActionsHeld = false;
 }
 
-void Game::loadNextModule() {
-    // The party leaves the module it is in: its OnClientLeave runs while it
-    // is still loaded. The script may redirect the transition.
+// A scheduled transition goes ahead from the tick (co-op: on the host and in
+// single player; a guest follows the host's module loads). The party leaves
+// the module it is in: its OnClientLeave runs while it is still loaded, once
+// the transition's movies have played, and may redirect the transition. The
+// destination is then prepared and loaded over the frames that follow
+// (upstream's scheduled transition: beginTransition, continueTransition).
+// @return whether the transition waits for its movies or its destination, so
+//         that the tick ends here
+bool Game::loadNextModule() {
+    // A transition's movies play before its module is loaded, as a list of
+    // their own.
+    if (!_movieQueue.empty()) {
+        playQueuedMovies();
+    }
+    if (_movie) {
+        return true;
+    }
     if (_module) {
         if (auto leader = _party.getLeader()) {
             _module->runOnClientLeaveScript(*leader);
         }
         if (_nextModule.empty()) {
-            return;
+            return false;
         }
     }
-    releaseInputOnModuleEntry();
-    bool loaded = loadModule(_nextModule, _nextEntry);
-
-    _nextModule.clear();
-    _nextEntry.clear();
-    if (!loaded) {
-        return;
-    }
-
     // A module whose area declares a minigame starts it once loaded (see
-    // loadModule); its scripts end it with StartNewModule.
+    // buildDestination); its scripts end it with StartNewModule.
     // MERGE-NOTE: upstream's swoop/turret lifecycle (auto-start with a return
     // origin, forced success, startturretgame) is not merged: minigames are
     // our co-op replicated MinigameSession.
+    return beginTransition();
+}
+
+bool Game::beginTransition() {
+    auto request = std::make_unique<TransitionRequest>();
+    request->asked = _transitionsAsked;
+    request->session = _runtimeSessionGeneration;
+    request->source = _module;
+    request->module = _nextModule;
+    request->entry = _nextEntry;
+
+    // Capture the origin (current module + leader location) before the deferred
+    // transition runs, so a turret module entered from a script can return here.
+    if (_module) {
+        request->originModule = _module->name();
+        if (auto leader = _party.getLeader()) {
+            request->originPosition = leader->position();
+            request->originFacing = leader->getFacing();
+            request->haveOrigin = true;
+        }
+    }
+    request->wasLifecycleActive = _turretLifecycle.active;
+
+    releaseInputOnModuleEntry();
+    const std::string &name = request->module;
+    info("Preparing module '" + name + "'", LogChannel::Loading);
+    unlockPlanetSongsOf(name);
+    // Content toggles are read once per module load (content_toggles.md).
+    refreshContentToggles();
+    try {
+        request->preparation = _services.resource.director.beginModulePreparation(
+            name, _services.resource.director.committedSaveWorkingState());
+        // The frames that wait for the destination show its loading picture.
+        if (_module) {
+            readyLoadingPicture(name);
+        }
+    } catch (const std::exception &e) {
+        error("Failed preparing module '" + name + "': " + e.what(), LogChannel::Loading);
+        dropScheduledTransition();
+        _timingDiscontinuity = true;
+        return false;
+    }
+    _transition = std::move(request);
+    return continueTransition();
+}
+
+bool Game::continueTransition() {
+    if (_load) {
+        return continueLoad();
+    }
+    // Only the request the game still stands by goes on: one a later
+    // scheduling superseded, one whose scheduling was taken back, and one
+    // asked in a session or a module that is no longer there are let go,
+    // and their preparation with them.
+    if (_transition->asked != _transitionsAsked || _nextModule.empty() ||
+        _transition->session != _runtimeSessionGeneration || !isCurrentModule(_transition->source)) {
+        debug(LogChannel::Loading, "Transition to '%s' was let go before its destination was ready", _transition->module);
+        endTransition();
+        return !_nextModule.empty() && beginTransition();
+    }
+    std::unique_ptr<resource::PreparedModuleLoad> resources;
+    PreparedDestinationModule prepared;
+    try {
+        resources = _transition->preparation->poll();
+        if (!resources) {
+            return true;
+        }
+        prepared = validateDestination(std::move(resources), /*initialSaveRestore=*/false);
+    } catch (const std::exception &e) {
+        error("Failed preparing module '" + _transition->module + "': " + e.what(), LogChannel::Loading);
+        dropScheduledTransition();
+        endTransition();
+        return false;
+    }
+
+    auto request = std::move(_transition);
+    // A picture a frame has already shown is not shown a second time.
+    _loadPictureUp = request->pictureShown;
+    auto load = beginLoad(
+        std::move(prepared),
+        request->entry,
+        /*initialSaveRestore=*/false,
+        /*resourcesCommitted=*/false,
+        nullptr);
+    load->request = std::move(request);
+    return continueLoad();
+}
+
+// Once the source module is left the load answers to nothing that was asked
+// before: it is the session's own, and goes on while that session lasts and
+// no other module has been made in it. A transition scheduled while it goes
+// on is dropped when it ends, as one scheduled during a load always was.
+bool Game::continueLoad() {
+    auto load = _load;
+    if (load->stage != ModuleLoad::Stage::Leaving && (load->session != _runtimeSessionGeneration || _module)) {
+        debug(LogChannel::Loading, "The load of '%s' was let go: its session ended", load->name);
+        _load.reset();
+        return false;
+    }
+    if (stepLoad(std::chrono::steady_clock::now() + kLoadStepBudget)) {
+        return true;
+    }
+    dropScheduledTransition();
+    if (load->loaded) {
+        enterScheduledMinigame(*load->request);
+    }
+    // The frame goes on in the module the load arrived in, as it does after
+    // a load that never waited.
+    return false;
+}
+
+// The load's source is gone, so it ends as a step that failed after the
+// commit ends it: at the main menu, with its scheduling dropped.
+void Game::failLoadBetweenSteps(const std::string &what) {
+    auto load = _load;
+    error("Failed showing the loading screen for module '" + load->name + "': " + what, LogChannel::Loading);
+    retireToMainMenu();
+    endLoadingScreen();
+    dropScheduledTransition();
+    if (_load == load) {
+        _load.reset();
+    }
+}
+
+// By owner, so that a module since let go is not taken for none, and a
+// request made with no module still answers to none.
+bool Game::isCurrentModule(const std::weak_ptr<Module> &module) const {
+    return !module.owner_before(_module) && !_module.owner_before(module);
+}
+
+void Game::dropScheduledTransition() {
+    _nextModule.clear();
+    _nextEntry.clear();
+    _moduleTransitionMovies.clear();
+}
+
+void Game::endTransition() {
+    _transition.reset();
+    _timingDiscontinuity = true;
+}
+
+void Game::enterScheduledMinigame(const TransitionRequest &request) {
+    // A module whose area declares a minigame starts it once loaded (see
+    // buildDestination); its scripts end it with StartNewModule.
+    // MERGE-NOTE: upstream's swoop/turret lifecycle (auto-start with a return
+    // origin, forced success, startturretgame) is not merged: minigames are
+    // our co-op replicated MinigameSession.
+    (void)request;
 }
 
 void Game::stopMovement() {
@@ -7138,25 +7909,38 @@ void Game::resetDriveAcceleration() {
 }
 
 void Game::scheduleModuleTransition(const std::string &moduleName, const std::string &entry) {
+    ++_transitionsAsked;
     _nextModule = moduleName;
     _nextEntry = entry;
-    _moduleTransitionMovies = std::queue<std::string>();
 }
 
+// The transition's movies join those already queued, and play as the module
+// is loaded.
 void Game::scheduleModuleTransitionWithMovies(const std::string &moduleName, const std::string &entry, std::vector<std::string> movies) {
+    ++_transitionsAsked;
     _nextModule = moduleName;
     _nextEntry = entry;
-    _moduleTransitionMovies = std::queue<std::string>();
-    for (auto &movie : movies) {
-        _moduleTransitionMovies.push(std::move(movie));
-    }
-
-    if (!_movie) {
-        playNextMovie();
+    for (const auto &name : movies) {
+        const std::string movie = boost::to_lower_copy(name);
+        const bool listed = listsMovie(_moduleTransitionMovies, movie);
+        if (listMovie(movie, _moduleTransitionMovies) && !listed) {
+            _movieQueue.push_back({movie, false});
+        }
     }
 }
 
-bool Game::startVideo(const std::string &name, bool streamingMusic) {
+bool Game::listMovie(const std::string &name, std::vector<std::string> &list) {
+    const std::string movie = boost::to_lower_copy(name);
+    if (movie.empty() || !_services.resource.movies.exists(movie)) {
+        return false;
+    }
+    if (!listsMovie(list, movie)) {
+        list.push_back(movie);
+    }
+    return true;
+}
+
+bool Game::startVideo(const std::string &name, bool streamingMusic, bool skippable) {
     _movie = _services.resource.movies.get(name);
     if (_coop && _movie) {
         _coop->onMovieStarted(name);
@@ -7166,44 +7950,34 @@ bool Game::startVideo(const std::string &name, bool streamingMusic) {
         return false;
     }
     markMovieShown(name);
-    _movieSkippable = true;
+    if (_evilEndingInProgress) {
+        _movie->mute();
+    }
     // A movie ends the area's music and ambient loop for good; one that
     // comes before arrival, as an enter script's, leaves the music to start
     // on arrival but no ambient loop. Every other sound waits for it, including
     // sounds started before it is first shown; a movie that lets music play
     // leaves area music set to play through movies sounding while it fades.
     _areaMusic.stopSoundsForMovie();
-    _services.audio.mixer.setSoundsHeldForMovie(true, streamingMusic ? _areaMusic.musicPlayingThroughMovies() : nullptr);
+    _services.audio.mixer.setSoundsHeldForMovie(
+        true, streamingMusic ? _areaMusic.musicPlayingThroughMovies() : nullptr);
+    _movieSkippable = skippable;
     return true;
 }
 
 bool Game::playNextMovie() {
-    while (!_queuedMoviesPlaying.empty()) {
-        QueuedMovie movie = std::move(_queuedMoviesPlaying.front());
-        _queuedMoviesPlaying.pop();
-        if (startVideo(movie.name, false)) {
-            _movieSkippable = movie.skippable;
-            return true;
-        }
-    }
-    while (!_moduleTransitionMovies.empty()) {
-        auto name = std::move(_moduleTransitionMovies.front());
-        _moduleTransitionMovies.pop();
-
-        if (startVideo(name, false)) {
-            // A transition list holds only movies that exist, and its load
-            // plays no loading-screen music.
-            if (!_nextModule.empty()) {
-                _loadComesWithMovies = true;
-            }
+    while (!_movieQueue.empty()) {
+        const auto next = std::move(_movieQueue.front());
+        _movieQueue.pop_front();
+        if (startVideo(next.name, next.streamingMusic, next.skippable)) {
             return true;
         }
     }
     return false;
 }
 
-void Game::updateMovie(float dt) {
-    _movie->update(dt);
+void Game::updateMovie(float frameTime) {
+    _movie->update(frameTime);
 
     if (_movie->isFinished()) {
         _movie.reset();
@@ -7261,7 +8035,8 @@ void Game::updateCameraType() {
     }
 }
 
-void Game::updateCamera(float dt) {
+void Game::updateCamera(float dt, float worldDt) {
+    R_PROFILE_ZONE("Game::updateCamera");
     // The world cameras belong to a module's area: the main menu and character
     // generation have none.
     if (!_module || !_module->area()) {
@@ -7293,23 +8068,9 @@ void Game::updateCamera(float dt) {
             thirdPerson.placeAtNextUpdate();
         }
         _updatedCameraType = _cameraType;
-        // An animated camera's shot stands still while the world is held, the
-        // player's pause included.
-        camera->update(_cameraType == CameraType::Animated && holdsWorld() ? 0.0f : dt);
-
-        // Behind the leader the listener sits three quarters of the way from
-        // the camera to the point it follows, the leader's camera hook; any
-        // other view, the death orbit included, listens from the camera.
-        glm::vec3 listenerPosition {camera->sceneNode()->origin()};
-        if (_cameraType == CameraType::ThirdPerson && !thirdPerson.isDeathOrbit() && _party.getLeader()) {
-            listenerPosition += kThirdPersonListenerShare * (thirdPerson.targetPosition() - listenerPosition);
-        }
-        _services.audio.context.setListenerPosition(std::move(listenerPosition));
-        // The listener faces where the camera looks: down its local -Z, with
-        // its local +Y up.
-        const glm::mat4 &cameraTransform = camera->sceneNode()->absoluteTransform();
-        _services.audio.context.setListenerOrientation(-glm::normalize(glm::vec3(cameraTransform[2])),
-                                                       glm::normalize(glm::vec3(cameraTransform[1])));
+        // An animated camera's shot goes by the world's time, and so stands
+        // still while the world is held, the player's pause included.
+        camera->update(_cameraType == CameraType::Animated ? worldDt : dt);
         updateEnvironment(camera->sceneNode()->origin());
         // A walkmesh that came, went or moved may now stand between a sound
         // and the listener, or no longer stand there.
@@ -7363,6 +8124,29 @@ void Game::updateVisualEffects(float dt) {
     _visualEffectPresenter.update(dt, ctx);
 }
 
+void Game::updateListener() {
+    Camera *camera = getActiveCamera();
+    if (!camera) {
+        return;
+    }
+    // Behind the leader the listener sits three quarters of the way from
+    // the camera to the point it follows, the leader's camera hook; any
+    // other view, the death orbit included, listens from the camera.
+    glm::vec3 listenerPosition {camera->sceneNode()->origin()};
+    if (_cameraType == CameraType::ThirdPerson && _party.getLeader()) {
+        auto &thirdPerson = *_module->area()->getCamera<ThirdPersonCamera>(CameraType::ThirdPerson);
+        if (!thirdPerson.isDeathOrbit()) {
+            listenerPosition += kThirdPersonListenerShare * (thirdPerson.targetPosition() - listenerPosition);
+        }
+    }
+    _services.audio.context.setListenerPosition(std::move(listenerPosition));
+    // The listener faces where the camera looks: down its local -Z, with
+    // its local +Y up.
+    const glm::mat4 &cameraTransform = camera->sceneNode()->absoluteTransform();
+    _services.audio.context.setListenerOrientation(-glm::normalize(glm::vec3(cameraTransform[2])),
+                                                   glm::normalize(glm::vec3(cameraTransform[1])));
+}
+
 void Game::updateEnvironment(const glm::vec3 &cameraPosition) {
     auto module = _module;
     auto area = module ? module->area() : nullptr;
@@ -7390,13 +8174,15 @@ void Game::updateEnvironment(const glm::vec3 &cameraPosition) {
         return;
     }
     _envAudio = envAudio;
-    debug("Room EnvAudio " + std::to_string(envAudio) + " in " + room->name(), LogChannel::Audio);
+    debug(LogChannel::Audio, "Room EnvAudio %d in %s", envAudio, room->name());
     if (auto environment = environmentOfEnvAudio(envAudio)) {
         _services.audio.context.setEnvironment(*environment);
     }
     _services.audio.mixer.setRoomReverb(envAudioReverberates(envAudio));
 }
 
+// The per-frame half of the scene. Models go by the world's time in tick()
+// (upstream's time-stop and held-world rules for models are applied there).
 void Game::updateSceneGraph(float dt) {
     auto camera = getActiveCamera();
     if (!camera) {
@@ -7404,19 +8190,6 @@ void Game::updateSceneGraph(float dt) {
     }
     auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
     sceneGraph.setActiveCamera(camera->cameraSceneNode().get());
-    const bool areaFrozen = pausesWorld(_screen);
-    sceneGraph.setUpdateRoots(!_paused && !_timeStopped && !areaFrozen);
-    // While time is stopped only the excluded objects' models animate; a
-    // frozen area stops them too.
-    if (!_paused && !areaFrozen && _timeStopped) {
-        for (const auto &excluded : _timeStopExclusions) {
-            auto object = excluded.resolve();
-            auto model = object ? std::dynamic_pointer_cast<ModelSceneNode>(object->sceneNode()) : nullptr;
-            if (model) {
-                model->update(dt);
-            }
-        }
-    }
     sceneGraph.setRenderAABB(isShowAABBEnabled());
     sceneGraph.setRenderWalkmeshes(isShowWalkmeshEnabled());
     bool renderDeveloperTriggers = _options.game.developer &&
@@ -7455,11 +8228,8 @@ void Game::setCustomToken(int token, std::string value) {
 
 // kUnrecognizedToken: game.h.
 
-// The calendar the date and time tokens read: years of 12 months of 28 days,
-// days of 24 hours. A year beyond the last one the calendar counts reads 1340.
-static constexpr uint32_t kCalendarDaysInMonth = 28;
-static constexpr uint32_t kCalendarMonthsInYear = 12;
-static constexpr uint32_t kCalendarHoursInDay = 24;
+// The date and time tokens read the game's calendar. A year beyond the last
+// one the calendar counts reads 1340.
 static constexpr uint32_t kCalendarLastYear = 32767;
 static constexpr uint32_t kCalendarYearPastLast = 1340;
 // SetTime moves the calendar no further than this year.
@@ -7493,7 +8263,7 @@ void Game::advanceToTime(int hours, int minutes, int seconds, int milliseconds) 
     // The days carried are counted on from today, within the years the
     // calendar moves to.
     const uint64_t day = static_cast<uint64_t>(worldTimeDay()) + daysCarried;
-    if (day / (kCalendarDaysInMonth * kCalendarMonthsInYear) > kCalendarLastAdvanceYear) {
+    if (day / kCalendarDaysInYear > kCalendarLastAdvanceYear) {
         return;
     }
     _worldTimeMilliseconds = toWorldMilliseconds(static_cast<uint32_t>(day), timeOfDay);
@@ -7864,16 +8634,16 @@ std::string Game::getTokenValue(const std::string &name, const std::map<int, std
             break;
         }
         case StringTokenAction::GameYear: {
-            const uint32_t year = worldTimeDay() / (kCalendarDaysInMonth * kCalendarMonthsInYear);
+            const uint32_t year = worldTimeYear();
             value = std::to_string(year > kCalendarLastYear ? kCalendarYearPastLast : year);
             break;
         }
         case StringTokenAction::GameTime:
             // A 12-hour clock: midnight and noon read 12.
-            value = std::to_string((worldTimeHour() + kCalendarHoursInDay / 2 - 1) % (kCalendarHoursInDay / 2) + 1);
+            value = std::to_string((worldTimeHour() + kHoursInDay / 2 - 1) % (kHoursInDay / 2) + 1);
             break;
         case StringTokenAction::GameMonth:
-            value = std::to_string(worldTimeDay() / kCalendarDaysInMonth % kCalendarMonthsInYear + 1);
+            value = std::to_string(worldTimeMonth());
             break;
         case StringTokenAction::PartOfDay: {
             // The hours before dawn and after dusk take the first form; the
@@ -8095,11 +8865,7 @@ std::vector<ClassType> Game::prestigeOffersFor(const Creature &creature, bool as
 
 void Game::setGlobalNumber(const std::string &name, int value) {
     // SetGlobalNumber stores the low byte in its signed-char table.
-    // Express that conversion portably instead of relying on plain-char
-    // signedness or an implementation-defined narrowing conversion.
-    uint8_t raw = static_cast<uint8_t>(value);
-    _globalNumbers[name] = raw <= 0x7f ? static_cast<int>(raw)
-                                       : static_cast<int>(raw) - 0x100;
+    _globalNumbers[name] = resource::GVT::numberFromByte(static_cast<uint8_t>(value));
 }
 
 std::vector<SavedGame> Game::savedGames() const {
@@ -8138,8 +8904,10 @@ void Game::blockClicksFor(float seconds) {
     markNoClickEvent(static_cast<uint32_t>(std::llround(seconds * 1000.0f)));
 }
 
+// The status summary, as a modal panel, ends a mouse look while it shows.
 bool Game::isMouseLooking() const {
-    if (_screen != Screen::InGame || _cameraType != CameraType::ThirdPerson || hasModalPanel()) {
+    if (_screen != Screen::InGame || _cameraType != CameraType::ThirdPerson || hasModalPanel() ||
+        (_hud && _hud->isStatusSummaryShown())) {
         return false;
     }
     // Without a module there is no world camera to turn.
@@ -8149,6 +8917,10 @@ bool Game::isMouseLooking() const {
 
 bool Game::isPointerOnHUD(int x, int y) const {
     return _hud && getScreenGUI() == _hud.get() && _hud->holdsPointer(x, y);
+}
+
+TargetMenuPart Game::targetMenuPartAt(int x, int y) const {
+    return _hud && getScreenGUI() == _hud.get() ? _hud->targetMenuPartAt(x, y) : TargetMenuPart::None;
 }
 
 void Game::updateMouseLookPointer() {
@@ -8167,7 +8939,21 @@ void Game::setRelativeMouseMode(bool relative) {
     _relativeMouseMode = relative;
 }
 
-void Game::withLoadingScreen(const std::string &moduleName, const std::function<void()> &block) {
+void Game::movePointerTo(glm::ivec2 position) {
+    _pointer->setPosition(position);
+    _pointerWarp = position;
+}
+
+// A mouse look the opening ends gives its own return spot to the screen or
+// panel, so its return does not take the pointer off where it was put.
+glm::ivec2 Game::movePointerForOpening(glm::ivec2 position) {
+    const glm::ivec2 back = _mouseLookPointer.value_or(pointerPosition());
+    _mouseLookPointer.reset();
+    movePointerTo(position);
+    return back;
+}
+
+void Game::readyLoadingPicture(const std::string &moduleName) {
     if (!_loadScreen) {
         _loadScreen = tryLoadGUI<LoadingScreen>();
     }
@@ -8185,20 +8971,45 @@ void Game::withLoadingScreen(const std::string &moduleName, const std::function<
         }
         _loadScreen->setHint(hint);
     }
+}
+
+void Game::showLoadingPicture(const std::string &moduleName) {
+    readyLoadingPicture(moduleName);
+    _loadPictureUp = true;
+    presentLoadFrame();
+}
+
+void Game::beginLoadingScreen(const std::string &moduleName) {
+    // The picture is up before the work starts, and before the loading music
+    // is decoded.
+    if (!_loadPictureUp) {
+        showLoadingPicture(moduleName);
+    }
     changeScreen(Screen::Loading);
     applySoundMode();
     render();
     startLoadMusic();
-    block();
+}
+
+void Game::endLoadingScreen() {
     // KotOR's loading screen takes its music with it; TSL's plays on until
     // the area's sounds start. The transition list is cleared at the load's
     // end.
     if (!isTSL()) {
         stopLoadMusic();
     }
-    _loadComesWithMovies = false;
     // Player input returns once a load is done.
     _playerInputBlocked = false;
+}
+
+void Game::withLoadingScreen(const std::string &moduleName, const std::function<void()> &block) {
+    struct LoadPictureGuard {
+        bool &value;
+        ~LoadPictureGuard() { value = false; }
+    } loadPictureGuard {_loadPictureUp};
+    beginLoadingScreen(moduleName);
+    block();
+    endLoadingScreen();
 }
 
 /**
@@ -8211,8 +9022,20 @@ void Game::retireToMainMenu() {
     openMainMenu();
 }
 
-// The selector of the TSL menu that shows the party leader.
-static constexpr int kLeaderMenuSelector = 4;
+// Above this completed-game mark, the main menu shows the party leader whoever it is.
+static constexpr int kMenuLeaderGameCompleted = 2;
+
+MenuPresentation Game::sessionMenuPresentation() const {
+    MenuPresentation result;
+    result.selector = MenuPresentation::validateSelector(getGlobalNumber("GBL_MAIN_SITH_LORD"));
+    auto leader = _party.getLeader();
+    if (leader && (leader->isPlayerCreated() || _options.game.gameCompleted > kMenuLeaderGameCompleted)) {
+        result.leader = leader->presentation();
+    } else {
+        result.leader = _options.game.menuPresentation.leader;
+    }
+    return result;
+}
 
 void Game::openMainMenu() {
     // Only a committed playable session may replace the durable menu snapshot.
@@ -8225,15 +9048,8 @@ void Game::openMainMenu() {
             _options.game.gameCompleted = completed;
             saveGameCompleted(_options.game.configurationPath, completed);
         }
-        MenuPresentation state;
-        state.selector = MenuPresentation::validateSelector(getGlobalNumber("GBL_MAIN_SITH_LORD"));
-        if (state.selector == kLeaderMenuSelector) {
-            if (auto leader = _party.getLeader()) {
-                state.leader = leader->presentation();
-            }
-        }
-        _options.game.menuPresentation = state;
-        state.save(_options.game.configurationPath);
+        _options.game.menuPresentation = sessionMenuPresentation();
+        _options.game.menuPresentation.save(_options.game.configurationPath);
     }
     resetGame();
     if (menuThemesAvailable()) {
@@ -8261,6 +9077,9 @@ void Game::openMainMenuOptions() {
         _mainMenuOptions = std::make_unique<OptionsMenu>(*this, _services, false);
         _mainMenuOptions->init();
     }
+    // The page takes its focus before the screen shows it, as the in-game
+    // menu's does, so the option under the pointer is entered once.
+    _mainMenuOptions->focusFrontPage();
     changeScreen(Screen::Options);
 }
 
@@ -8373,8 +9192,8 @@ void Game::showSoloModeQuery(bool forStealth) {
 
 // The party-killed autopause comes at most once in this many seconds.
 static constexpr float kPartyKilledAutoPauseInterval = 2.0f;
-// After a door is opened, unlocked or bashed, an autopause requested within
-// this many seconds is deferred by the second constant.
+// After a door is opened, unlocked or bashed, the pause for an enemy sighted
+// within this many seconds is deferred by the second constant.
 static constexpr float kAutoPauseDelayWindow = 5.0f;
 static constexpr float kDeferredAutoPauseDelay = 1.0f;
 
@@ -8420,21 +9239,16 @@ void Game::requestAutoPause(AutoPauseReason reason) {
     autoPause(reason);
 }
 
-void Game::deferAutoPause(AutoPauseReason reason) {
-    _deferredAutoPauseDelay = kDeferredAutoPauseDelay;
-    _autoPauseDelayWindow = 0.0f;
-    _deferredAutoPauseReason = reason;
-}
-
 void Game::autoPause(AutoPauseReason reason) {
     // Autopause never stacks on an existing pause.
     if (_autoPaused || isPausedAtFrameEnd() || coopHoldsUpstreamPauses(*this)) {
         return;
     }
-    // Within the delay window the request is deferred, even one made during
-    // a conversation.
-    if (_autoPauseDelayWindow > 0.0f) {
-        deferAutoPause(reason);
+    // Within the delay window a sighted enemy's pause is deferred, even one
+    // asked for during a conversation.
+    if (reason == AutoPauseReason::EnemySighted && _autoPauseDelayWindow > 0.0f) {
+        _deferredAutoPauseDelay = kDeferredAutoPauseDelay;
+        _autoPauseDelayWindow = 0.0f;
         return;
     }
     // Autopause applies only over live play, and never while a conversation
@@ -8504,19 +9318,15 @@ void Game::delayNextEnemyAutoPause() {
 }
 
 // A deferred autopause is dropped when the leader is in combat mode once it
-// is due. TSL pauses for an enemy sighting first; otherwise the stored reason
-// pauses.
-void Game::updateDeferredAutoPause(float frameTime) {
+// is due.
+void Game::updateDeferredAutoPause(float dt) {
     if (_deferredAutoPauseDelay > 0.0f) {
-        _deferredAutoPauseDelay -= frameTime;
+        _deferredAutoPauseDelay -= dt;
         if (_deferredAutoPauseDelay <= 0.0f && !_partyCombatMode) {
-            if (isTSL()) {
-                autoPause(AutoPauseReason::EnemySighted);
-            }
-            autoPause(_deferredAutoPauseReason);
+            autoPause(AutoPauseReason::EnemySighted);
         }
     } else if (_autoPauseDelayWindow > 0.0f) {
-        _autoPauseDelayWindow -= frameTime;
+        _autoPauseDelayWindow -= dt;
     }
 }
 
@@ -8539,10 +9349,18 @@ void Game::setFeedbackOptions(const FeedbackOptions &options) {
 void Game::loadTooltipPanel() {
     const int width = _options.graphics.width;
     const int height = _options.graphics.height;
+    const auto load = [this](const std::string &resRef) {
+        return _services.gui.guis.get(resRef, [](gui::IGUI &gui) {
+            gui.setScaling(gui::IGUI::ScalingMode::PositionRelativeToCenter);
+        });
+    };
     std::string resRef {"tooltip8X6_p"};
+    std::shared_ptr<gui::IGUI> panel;
     int layoutWidth {800};
     int layoutHeight {600};
-    if (!isTSL()) {
+    if (isTSL()) {
+        panel = load(resRef);
+    } else {
         struct Panel {
             int minHeight;
             const char *resRef;
@@ -8553,21 +9371,26 @@ void Game::loadTooltipPanel() {
                                                         {960, "tooltip12X9", 1280},
                                                         {768, "tooltip10X8", 1024},
                                                         {0, "tooltip8X6", 800}}};
-        const auto found = std::find_if(kPanels.begin(), kPanels.end(), [height](const Panel &candidate) {
-            return height >= candidate.minHeight;
+        auto candidate = std::find_if(kPanels.begin(), kPanels.end(), [height](const Panel &entry) {
+            return height >= entry.minHeight;
         });
-        const Panel &chosen = found != kPanels.end() ? *found : kPanels.back();
-        resRef = chosen.resRef;
-        // The width keeps the screen's shape, so the height alone sets the
-        // scale.
-        layoutHeight = chosen.madeWidth * 3 / 4;
-        layoutWidth = height > 0
-                          ? static_cast<int>(std::lround(static_cast<float>(width) * static_cast<float>(layoutHeight) / static_cast<float>(height)))
-                          : chosen.madeWidth;
+        if (candidate == kPanels.end()) {
+            candidate = std::prev(kPanels.end());
+        }
+        // A panel the install lacks gives way to the next smaller one:
+        // tooltip12x10 comes in the PC patch's patch.erf, and without it
+        // those heights take tooltip12X9, made for the same width.
+        for (; candidate != kPanels.end() && !panel; ++candidate) {
+            resRef = candidate->resRef;
+            panel = load(resRef);
+            // The width keeps the screen's shape, so the height alone sets
+            // the scale.
+            layoutHeight = candidate->madeWidth * 3 / 4;
+            layoutWidth = height > 0
+                              ? static_cast<int>(std::lround(static_cast<float>(width) * static_cast<float>(layoutHeight) / static_cast<float>(height)))
+                              : candidate->madeWidth;
+        }
     }
-    auto panel = _services.gui.guis.get(resRef, [](gui::IGUI &gui) {
-        gui.setScaling(gui::IGUI::ScalingMode::PositionRelativeToCenter);
-    });
     // Without its panel the game runs without tooltips.
     if (!panel) {
         warn("Game: tooltip panel not found: " + resRef);
@@ -8671,9 +9494,19 @@ bool Game::requestTutorialWindow(int id, uint32_t actor, uint32_t subject, uint3
     if (_party.isTutorialShown(id) || _dialogUnderWay || !isTutorialWindowValid(id)) {
         return false;
     }
-    // One slot: a later request before the next frame replaces this one.
+    // One slot: a later request before the next frame replaces this one,
+    // and what the one replaced held back goes ahead without it.
+    if (_tutorialPending && _tutorialPending->onClosed) {
+        _tutorialsReplaced.push_back(std::move(_tutorialPending->onClosed));
+    }
     _tutorialPending = TutorialRequest {id, actor, subject, param};
     return true;
+}
+
+void Game::cancelTutorialRequest(int id) {
+    if (_tutorialPending && _tutorialPending->id == id) {
+        _tutorialPending.reset();
+    }
 }
 
 bool Game::requestTutorialWindow(int id, std::function<void()> onClosed) {
@@ -8685,12 +9518,21 @@ bool Game::requestTutorialWindow(int id, std::function<void()> onClosed) {
 }
 
 void Game::commitTutorialWindow() {
+    auto replaced = std::move(_tutorialsReplaced);
+    _tutorialsReplaced.clear();
+    for (const auto &onClosed : replaced) {
+        onClosed();
+    }
     if (!_tutorialPending) {
         return;
     }
     const auto request = *_tutorialPending;
     _tutorialPending.reset();
     if (!tutorialWindowsEnabled() || coopHoldsUpstreamPauses(*this) || _party.isTutorialShown(request.id)) {
+        // What the window held back goes ahead without it.
+        if (request.onClosed) {
+            request.onClosed();
+        }
         return;
     }
     _party.setTutorialShown(request.id);
@@ -9296,7 +10138,6 @@ static constexpr float kDegreesPerRadian = 57.2958f;
 static constexpr float kTargetUnseenGrace = 1.0f;
 static constexpr float kDeadTargetHold = 1.5f;
 static constexpr float kTargetMoveSpeedTime = 0.5f;
-static constexpr int kHostileStanding = 11;
 
 // A creature that is dead, or (TSL) a party member at zero vitality, or
 // (KotOR) temporarily dead, cannot hold the target.
@@ -9319,16 +10160,22 @@ bool Game::isNearestObjectSeen(NearestObject &entry, const Creature &leader, con
     return *entry.seen;
 }
 
+float Game::targetRange(bool hostile) const {
+    if (hostile) {
+        return kNearestHostileRange;
+    }
+    return isTSL() ? kNearestOtherRangeTSL : kNearestOtherRange;
+}
+
 // Rebuilds the objects that can hold the leader's target, sorted by bearing
 // from the leader's facing, and returns the ones in the forward cone sorted by
-// distance. Hostile objects count out to 30 m; others to 10 m in TSL, 30 m in KotOR.
+// distance, each within its target range (targetRange): a hostile creature
+// and a hostile placeable of an enemy faction count as hostile.
 std::vector<size_t> Game::collectNearestObjects(const Creature &leader, const Area &area) {
     struct Candidate {
         NearestObject entry;
         float bearing;
-        float distance2;
     };
-    const float otherRange = isTSL() ? kNearestOtherRangeTSL : kNearestOtherRange;
     const glm::vec3 facing {-std::sin(leader.getFacing()), std::cos(leader.getFacing()), 0.0f};
     const float facingYaw = std::atan2(-facing.x, facing.y) * kDegreesPerRadian;
     auto &reputes = _services.game.reputes;
@@ -9341,20 +10188,18 @@ std::vector<size_t> Game::collectNearestObjects(const Creature &leader, const Ar
         bool rangeHostile = false;
         bool hostile = false;
         if (auto *creature = dyn_cast<Creature>(object.get())) {
+            // The dead are never listed: a body bag is listed in their place,
+            // and a lootable corpse is searched by clicking it.
             if (isDownForSelection(*creature)) {
-                // A lootable corpse is what the player targets to search it.
-                if (!creature->isSelectable()) {
-                    continue;
-                }
-            } else {
-                // Listed once seen, or when spotted now while heard.
-                const auto &perception = leader.perception();
-                if (!perception.sees(creature->id()) &&
-                    !(perception.hears(creature->id()) &&
-                      leader.detectsBySight(*creature, false)))
-                    continue;
-                rangeHostile = hostile = _module->isHostileToPartyLeader(*creature);
+                continue;
             }
+            // Listed once seen, or when spotted now while heard.
+            const auto &perception = leader.perception();
+            if (!perception.sees(creature->id()) &&
+                !(perception.hears(creature->id()) &&
+                  leader.detectsBySight(*creature, creature->isInvisibleTo(leader), /*report=*/false)))
+                continue;
+            rangeHostile = hostile = _module->isHostileToPartyLeader(*creature);
         } else if (auto *trigger = dyn_cast<Trigger>(object.get())) {
             // Hostile mines are listed once the leader has found them, and at the shorter range.
             if (!trigger->isTrap() ||
@@ -9366,7 +10211,7 @@ std::vector<size_t> Game::collectNearestObjects(const Creature &leader, const Ar
                 continue;
             }
             hostile = placeable->isHostileAppearance();
-            rangeHostile = hostile && reputes.getReputation(placeable->faction(), leader.faction()) < kHostileStanding;
+            rangeHostile = hostile && isEnemyReputation(reputes.getReputation(placeable->faction(), leader.faction()));
         } else if (auto *door = dyn_cast<Door>(object.get())) {
             if (door->state() != DoorState::Closed || door->isStatic()) {
                 continue;
@@ -9376,7 +10221,7 @@ std::vector<size_t> Game::collectNearestObjects(const Creature &leader, const Ar
         }
         const glm::vec3 offset {object->position() - leader.position()};
         const float distance2 = glm::dot(offset, offset);
-        const float range = rangeHostile ? kNearestHostileRange : otherRange;
+        const float range = targetRange(rangeHostile);
         if (distance2 >= range * range) {
             continue;
         }
@@ -9390,7 +10235,7 @@ std::vector<size_t> Game::collectNearestObjects(const Creature &leader, const Ar
         const glm::vec3 fromApex {object->position() - (leader.position() - kNearestConeApexOffset * facing)};
         const bool inCone = glm::dot(facing, offset) >= 0.0f &&
                             glm::dot(facing, glm::normalize(fromApex)) > kNearestConeCosine;
-        Candidate candidate {NearestObject {RuntimeObjectRef<Object>(object), inCone, hostile, std::nullopt}, bearing, distance2};
+        Candidate candidate {NearestObject {RuntimeObjectRef<Object>(object), inCone, hostile, std::nullopt, distance2}, bearing};
         candidates.push_back(std::move(candidate));
     }
     std::stable_sort(candidates.begin(), candidates.end(), [](const auto &left, const auto &right) {
@@ -9405,24 +10250,23 @@ std::vector<size_t> Game::collectNearestObjects(const Creature &leader, const Ar
         }
     }
     std::stable_sort(cone.begin(), cone.end(), [&candidates](size_t left, size_t right) {
-        return candidates[left].distance2 < candidates[right].distance2;
+        return candidates[left].entry.distance2 < candidates[right].entry.distance2;
     });
     return cone;
 }
 
 // Driving out of combat mode lets go of the target after half a second of
 // world time.
-void Game::releaseTargetOnMove(float frameTime) {
+void Game::releaseTargetOnMove(float dt) {
     // While the leader is down for the moment, the count stands as it is.
     auto leader = _party.getLeader();
     if (leader && leader->isTemporarilyDead()) {
         return;
     }
-    // A deferred autopause holds the target too. World time stands still while
-    // paused and in a time stop.
+    // A deferred autopause holds the target too.
     if (!_partyCombatMode && _deferredAutoPauseDelay <= 0.0f && _lastTarget.resolve() &&
         _module->player().driveSpeed() >= Player::kMovingDriveSpeed) {
-        _targetMoveTime += _paused || _timeStopped ? 0.0f : frameTime * _gameSpeed * _deathTimeScale;
+        _targetMoveTime += dt;
         if (_targetMoveTime >= kTargetMoveSpeedTime) {
             _targetMoveTime = 0.0f;
             _lastTarget.reset();
@@ -9433,7 +10277,7 @@ void Game::releaseTargetOnMove(float frameTime) {
 }
 
 // In combat mode a dead target stays for a moment before another is picked.
-bool Game::holdsDeadTarget(const std::shared_ptr<Object> &target, float frameTime) {
+bool Game::holdsDeadTarget(const std::shared_ptr<Object> &target, float dt) {
     auto targetCreature = std::dynamic_pointer_cast<Creature>(target);
     const bool down = targetCreature && isDownForSelection(*targetCreature);
     if (_deadTargetHold <= 0.0f) {
@@ -9443,7 +10287,7 @@ bool Game::holdsDeadTarget(const std::shared_ptr<Object> &target, float frameTim
         }
         return false;
     }
-    _deadTargetHold -= frameTime;
+    _deadTargetHold -= dt;
     if (_deadTargetHold <= 0.0f) {
         return false;
     }
@@ -9454,68 +10298,93 @@ bool Game::holdsDeadTarget(const std::shared_ptr<Object> &target, float frameTim
     return true;
 }
 
-// The first enemy or mine to come into view takes the target, unless play is
-// paused. A sighting holds while anything of its kind stays in view and for
-// ten seconds after the last one leaves, so only a fresh one counts.
+// The first enemy or mine to come into view takes the target, the nearest when
+// several do at once, unless the target held is itself one of them. A sighting
+// holds while anything of its kind stays in view and for ten seconds after the
+// last one leaves, so only a fresh one counts. One that comes into view while
+// play is paused counts when play goes on, without pausing play again.
 void Game::takeSightedTarget(TargetPass &pass, bool hostileCreature, bool hostileTrigger,
-                             const Creature &leader, const Area &area, float frameTime) {
+                             const Creature &leader, const Area &area, float dt) {
     bool enemyInView = false;
     bool mineInView = false;
+    // A kind that waits its turn this frame, as below.
+    bool enemyWaits = false;
+    bool mineWaits = false;
     if (hostileCreature || hostileTrigger) {
-        bool enemyDone = !hostileCreature;
-        bool mineDone = !hostileTrigger;
-        for (auto &entry : _nearestObjects) {
+        std::vector<std::reference_wrapper<NearestObject>> byDistance(_nearestObjects.begin(), _nearestObjects.end());
+        std::stable_sort(byDistance.begin(), byDistance.end(), [](const NearestObject &left, const NearestObject &right) {
+            return left.distance2 < right.distance2;
+        });
+        for (NearestObject &entry : byDistance) {
             auto object = entry.object.resolve();
-            if (!object || !entry.hostile || !isNearestObjectSeen(entry, leader, area)) {
+            if (!object || !entry.hostile) {
                 continue;
             }
-            auto *trigger = dyn_cast<Trigger>(object.get());
-            const bool mine = trigger && trigger->isTrap();
-            if (mine) {
-                mineInView = true;
-            } else {
-                enemyInView = true;
+            const bool mine = isa<Trigger>(object.get());
+            bool &inView = mine ? mineInView : enemyInView;
+            const bool sighted = mine ? _mineSighted : _enemySighted;
+            if (inView) {
+                continue;
             }
-            if (!_paused) {
-                bool &done = mine ? mineDone : enemyDone;
-                done = true;
-                if (!(mine ? _mineSighted : _enemySighted)) {
-                    if (!mine) {
-                        requestTutorialWindow(kHostileCreatureTutorial);
-                    }
-                    if (!_partyCombatMode) {
-                        requestAutoPause(mine ? AutoPauseReason::MineSighted : AutoPauseReason::EnemySighted);
-                    }
-                    pass.target = object;
-                    pass.keep = true;
-                    pass.sighted = true;
-                    _passTargetGone = false;
-                    break;
-                }
+            // After a sighting this frame, one of the other kind has its turn
+            // in the next, unless play is about to pause with it in view.
+            if (pass.sighted && !sighted && !isPausedAtFrameEnd()) {
+                (mine ? mineWaits : enemyWaits) = true;
+                continue;
             }
-            if (enemyDone && mineDone) {
-                break;
+            if (!isNearestObjectSeen(entry, leader, area)) {
+                continue;
             }
+            inView = true;
+            bool &inPause = mine ? _mineSightedInPause : _enemySightedInPause;
+            if (_paused && !sighted) {
+                inPause = true;
+            }
+            if (_paused || pass.sighted || sighted) {
+                continue;
+            }
+            if (!mine) {
+                requestTutorialWindow(kHostileCreatureTutorial);
+            }
+            // One that came into view during a pause was in view while play
+            // was paused, so it does not pause play again.
+            if (!_partyCombatMode && !inPause) {
+                requestAutoPause(mine ? AutoPauseReason::MineSighted : AutoPauseReason::EnemySighted);
+            }
+            inPause = false;
+            const auto isHeld = [&](NearestObject &other) {
+                return other.hostile && other.object.resolve() == pass.target &&
+                       isa<Trigger>(pass.target.get()) == mine && isNearestObjectSeen(other, leader, area);
+            };
+            const bool held = pass.keep && std::any_of(_nearestObjects.begin(), _nearestObjects.end(), isHeld);
+            if (!held) {
+                pass.target = object;
+            }
+            pass.keep = true;
+            pass.sighted = true;
         }
     }
-    auto updateSighting = [frameTime](bool inView, bool &sighted, float &hold) {
+    auto updateSighting = [this, dt](bool inView, bool &sighted, float &hold) {
         if (sighted && !inView) {
             if (hold < 0.0f) {
                 sighted = false;
             } else {
-                hold -= frameTime;
+                hold -= dt;
             }
         } else {
-            sighted = inView;
+            sighted = inView && (sighted || !_paused);
             hold = kSightingHold;
         }
     };
     updateSighting(enemyInView, _enemySighted, _enemySightingHold);
     updateSighting(mineInView, _mineSighted, _mineSightingHold);
+    // A note lasts while its kind is in view, or waits its turn.
+    _enemySightedInPause = _enemySightedInPause && (enemyInView || enemyWaits);
+    _mineSightedInPause = _mineSightedInPause && (mineInView || mineWaits);
 }
 
 // A kept target must stay in view, or return to it within a second.
-bool Game::isTargetLost(TargetPass &pass, const Creature &leader, const Area &area, float frameTime) {
+bool Game::isTargetLost(TargetPass &pass, const Creature &leader, const Area &area, float dt) {
     auto listed = std::find_if(_nearestObjects.begin(), _nearestObjects.end(), [&pass](const auto &entry) {
         return entry.object.resolve() == pass.target;
     });
@@ -9526,7 +10395,7 @@ bool Game::isTargetLost(TargetPass &pass, const Creature &leader, const Area &ar
         _targetUnseenTime = 0.0f;
         return false;
     }
-    _targetUnseenTime += frameTime;
+    _targetUnseenTime += dt;
     if (_targetUnseenTime >= kTargetUnseenGrace) {
         _targetUnseenTime = 0.0f;
         return true;
@@ -9536,7 +10405,7 @@ bool Game::isTargetLost(TargetPass &pass, const Creature &leader, const Area &ar
 }
 
 // In combat mode with a hostile creature about: the nearest visible hostile
-// ahead, then any visible hostile, then the nearest other object ahead.
+// ahead, then the nearest anywhere, then the nearest other visible object ahead.
 // Otherwise the nearest visible object ahead.
 std::shared_ptr<Object> Game::pickTarget(const std::vector<size_t> &cone, bool hostileCreature,
                                          const Creature &leader, const Area &area) {
@@ -9554,32 +10423,32 @@ std::shared_ptr<Object> Game::pickTarget(const std::vector<size_t> &cone, bool h
     for (size_t index : cone) {
         auto &entry = _nearestObjects[index];
         auto object = entry.object.resolve();
-        if (!object) {
+        if (!object || !isNearestObjectSeen(entry, leader, area)) {
             continue;
         }
-        if (!entry.hostile) {
-            if (!ahead) {
-                ahead = object;
-            }
-        } else if (isNearestObjectSeen(entry, leader, area)) {
+        if (entry.hostile) {
             return object;
         }
+        if (!ahead) {
+            ahead = object;
+        }
     }
+    std::shared_ptr<Object> nearest;
+    float nearest2 = std::numeric_limits<float>::max();
     for (auto &entry : _nearestObjects) {
         auto object = entry.object.resolve();
-        if (object && entry.hostile && isNearestObjectSeen(entry, leader, area)) {
-            return object;
+        if (object && entry.hostile && entry.distance2 < nearest2 && isNearestObjectSeen(entry, leader, area)) {
+            nearest = std::move(object);
+            nearest2 = entry.distance2;
         }
     }
-    return ahead;
+    return nearest ? nearest : ahead;
 }
 
-// Holds the target among the objects around the leader, or picks another.
-void Game::selectPassTarget(TargetPass &pass, const Creature &leader, const Area &area, float frameTime) {
+// Holds the target among the objects around the leader, or picks another. With
+// none around, the holds still run out.
+void Game::selectPassTarget(TargetPass &pass, const Creature &leader, const Area &area, float dt) {
     const auto cone = collectNearestObjects(leader, area);
-    if (_nearestObjects.empty()) {
-        return;
-    }
     // Whether a hostile creature or mine is around, and whether the target is listed.
     bool hostileCreature = false;
     bool hostileTrigger = false;
@@ -9592,17 +10461,17 @@ void Game::selectPassTarget(TargetPass &pass, const Creature &leader, const Area
                 hostileTrigger = true;
             }
         }
-        if (object && object == pass.target && !_passTargetGone) {
+        if (object && object == pass.target) {
             pass.keep = true;
         }
     }
     if (hostileCreature && _partyCombatMode && !pass.keep) {
-        pass.keep = holdsDeadTarget(pass.target, frameTime);
+        pass.keep = holdsDeadTarget(pass.target, dt);
     } else {
         _deadTargetHold = 0.0f;
     }
-    takeSightedTarget(pass, hostileCreature, hostileTrigger, leader, area, frameTime);
-    const bool repick = !pass.keep || !pass.target || isTargetLost(pass, leader, area, frameTime);
+    takeSightedTarget(pass, hostileCreature, hostileTrigger, leader, area, dt);
+    const bool repick = !pass.keep || !pass.target || isTargetLost(pass, leader, area, dt);
     if (!repick) {
         return;
     }
@@ -9611,7 +10480,6 @@ void Game::selectPassTarget(TargetPass &pass, const Creature &leader, const Area
         pass.target = std::move(picked);
         pass.keep = true;
         pass.repicked = true;
-        _passTargetGone = false;
     }
 }
 
@@ -9620,9 +10488,6 @@ void Game::selectPassTarget(TargetPass &pass, const Creature &leader, const Area
 void Game::presentPassTarget(const TargetPass &pass) {
     _lastTarget = pass.keep ? RuntimeObjectRef<Object>(pass.target) : RuntimeObjectRef<Object>();
     _party.setLeaderLastTarget(_lastTarget);
-    _passTarget = _lastTarget;
-    auto targetCreature = pass.keep ? std::dynamic_pointer_cast<Creature>(pass.target) : nullptr;
-    _passTargetUp = targetCreature && !isDownForSelection(*targetCreature);
     // The HUD shows the target unless the console pinned a selection.
     auto &area = *_module->area();
     if (!area.isSelectionForced()) {
@@ -9638,23 +10503,17 @@ void Game::presentPassTarget(const TargetPass &pass) {
 }
 
 // Keeps the leader's target on a valid nearby object, every in-game frame and
-// also while paused. A first enemy or mine sighting takes the target and may
+// also while paused, when the holds below, which go by the world's clock,
+// stand still. A first enemy or mine sighting takes the target and may
 // pause play. A target that stays listed and in view, or out of view for less
 // than a second, is kept; otherwise one is picked from what lies ahead.
-void Game::updatePassiveSelection(float frameTime) {
-    releaseTargetOnMove(frameTime);
+void Game::updatePassiveSelection(float dt) {
+    R_PROFILE_ZONE("Game::updatePassiveSelection");
+    releaseTargetOnMove(dt);
     TargetPass pass;
     pass.target = _lastTarget.resolve();
-    if (!pass.target || pass.target != _passTarget.resolve()) {
-        _passTargetGone = false;
-    } else if (_passTargetUp) {
-        auto creature = std::dynamic_pointer_cast<Creature>(pass.target);
-        if (creature && isDownForSelection(*creature)) {
-            _passTargetGone = true;
-        }
-    }
     if (auto leader = _party.getLeader()) {
-        selectPassTarget(pass, *leader, *_module->area(), frameTime);
+        selectPassTarget(pass, *leader, *_module->area(), dt);
     }
     presentPassTarget(pass);
 }
@@ -9842,7 +10701,8 @@ void Game::showTarget(const std::shared_ptr<Object> &object, bool look, bool cam
     }
 }
 
-// The red flash runs on game time: it holds while play is paused.
+// The red flash fades by the frame's time, also while play is paused or a
+// menu is open.
 void Game::updateHostileHilites(float dt) {
     for (size_t i = _hostileHilites.size(); i-- > 0;) {
         auto &entry = _hostileHilites[i];
@@ -9874,9 +10734,14 @@ Game::Screen Game::gameplayScreen() const {
     return Screen::InGame;
 }
 
+// The in-game menu closes with the sound of a panel removed.
 void Game::openInGame() {
     _runtimeSessionPlayable = static_cast<bool>(_module);
+    const bool menuCloses = _screen == Screen::InGameMenu;
     changeScreen(gameplayScreen());
+    if (menuCloses) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getPanelRemoved());
+    }
 }
 
 namespace {
@@ -9913,9 +10778,10 @@ public:
             _record(actor, name, net::MiniGameAnimation::Remove);
         }
     }
-    void playMinigameSound(const std::string &resRef, const glm::vec3 &position) override {
+
+    void playMinigameSound(const MinigameActor &actor, const std::string &resRef, float gain) override {
         if (_view) {
-            _view->playMinigameSound(resRef, position);
+            _view->playMinigameSound(actor, resRef, gain);
         }
         if (_sound) {
             _sound(resRef);
@@ -9923,14 +10789,13 @@ public:
     }
 
     void setSoundRecord(std::function<void(const std::string &)> sound) { _sound = std::move(sound); }
-    void onMinigameActorDied(const MinigameActor &actor) override {
-        if (_view) {
-            _view->onMinigameActorDied(actor);
-        }
+    float onMinigameActorDied(const MinigameActor &actor) override {
+        return _view ? _view->onMinigameActorDied(actor) : 0.0f;
     }
-    void onMinigameGunFired(const MinigameActor &actor, size_t bankIndex) override {
+
+    void setMinigameCameraClip(float nearClip, float farClip) override {
         if (_view) {
-            _view->onMinigameGunFired(actor, bankIndex);
+            _view->setMinigameCameraClip(nearClip, farClip);
         }
     }
 
@@ -9941,27 +10806,24 @@ private:
     IMinigameView *_view {nullptr};
 };
 
-// World-space box of an obstacle model's "hitbump" node placed at \p position.
-bool obstacleHitbump(const graphics::Model &model, const glm::vec3 &position, glm::vec3 &outMin, glm::vec3 &outMax) {
-    auto node = model.getNodeByNameRecursive("hitbump");
-    if (!node || !node->mesh() || !node->mesh()->mesh) {
-        return false;
+// Adds the faces of the mesh at a model's node and of those under it, with the
+// model placed at \p position.
+void addMinigameFaces(const graphics::ModelNode &node, const glm::vec3 &position, std::vector<MinigameFace> &faces) {
+    auto mesh = node.mesh();
+    if (mesh && mesh->mesh && !mesh->skin && !mesh->saber) {
+        const glm::mat4 transform = glm::translate(position) * node.absoluteTransform();
+        const auto &vertices = mesh->mesh->vertices();
+        for (const auto &face : mesh->mesh->faces()) {
+            MinigameFace corners;
+            std::transform(face.vertices.begin(), face.vertices.end(), corners.begin(), [&](uint16_t vertex) {
+                return glm::vec3(transform * glm::vec4(vertices[vertex].position, 1.0f));
+            });
+            faces.push_back(corners);
+        }
     }
-    const auto &aabb = node->mesh()->mesh->aabb();
-    glm::vec3 lo(std::numeric_limits<float>::max());
-    glm::vec3 hi(-std::numeric_limits<float>::max());
-    glm::mat4 transform = glm::translate(position) * node->absoluteTransform();
-    for (int corner = 0; corner < 8; ++corner) {
-        glm::vec3 local((corner & 1) ? aabb.max().x : aabb.min().x,
-                        (corner & 2) ? aabb.max().y : aabb.min().y,
-                        (corner & 4) ? aabb.max().z : aabb.min().z);
-        glm::vec3 world(transform * glm::vec4(local, 1.0f));
-        lo = glm::min(lo, world);
-        hi = glm::max(hi, world);
+    for (const auto &child : node.children()) {
+        addMinigameFaces(*child, position, faces);
     }
-    outMin = lo;
-    outMax = hi;
-    return true;
 }
 
 } // namespace
@@ -10023,20 +10885,21 @@ bool Game::startMiniGame() {
         enemyTracks.push_back(trackFor(enemy.trackResRef));
     }
     std::vector<MinigameSession::ObstaclePlacement> obstacles;
-    std::vector<glm::vec3> obstaclePositions;
-    for (const auto &obstacleSpec : spec.obstacles) {
-        MinigameSession::ObstaclePlacement placement;
-        placement.name = obstacleSpec.name;
-        if (layout) {
-            if (auto obstacle = layout->findObstacleByName(obstacleSpec.name)) {
-                placement.position = obstacle->get().position;
+    if (layout) {
+        for (const auto &obstacle : layout->obstacles) {
+            auto model = _services.resource.models.get(obstacle.name);
+            if (!model) {
+                continue;
             }
+            MinigameSession::ObstaclePlacement placement;
+            placement.name = model->name();
+            placement.modelResRef = obstacle.name;
+            placement.position = obstacle.position;
+            if (auto hitbump = model->getNodeByNameRecursive("hitbump")) {
+                addMinigameFaces(*hitbump, placement.position, placement.hitbump);
+            }
+            obstacles.push_back(std::move(placement));
         }
-        if (auto model = _services.resource.models.get(obstacleSpec.name)) {
-            placement.hasHitbump = obstacleHitbump(*model, placement.position, placement.hitbumpMin, placement.hitbumpMax);
-        }
-        obstaclePositions.push_back(placement.position);
-        obstacles.push_back(std::move(placement));
     }
     session->load(spec, std::move(playerTrack), std::move(enemyTracks), std::move(obstacles));
 
@@ -10097,9 +10960,6 @@ bool Game::startMiniGame() {
         }
     }
     setPartyVisible(false);
-    if (!spec.music.empty()) {
-        playMusic(spec.music);
-    }
 
     info(str(boost::format("minigame: started %s module=%s actors=%zu enemies=%d obstacles=%d")
              % minigameTypeName(spec.type) % _miniGameModule % _miniGame->actors().size()
@@ -10350,50 +11210,45 @@ void Game::setPartyVisible(bool visible) {
     }
 }
 
+/**
+ * The script the in-game menu runs as it opens. It decides what the map's
+ * return button offers: whether it is shown, its label and its question.
+ */
 static constexpr char kInGameMenuOpenScript[] = "k_sup_guiopen";
+/** The script the in-game menu runs as it shows a new page. */
+static constexpr char kInGameMenuPageScript[] = "k_pend_screenchg";
 
 void Game::openInGameMenu(InGameMenuTab tab) {
+    // A page the menu does not offer leaves the screen as it is.
+    if (!_inGame->offers(tab)) {
+        return;
+    }
     // The menu runs its opening script with no caller when it opens over the
     // game, not when it moves between pages, and before any page reads what
     // the script sets.
-    if (_screen != Screen::InGameMenu) {
+    const bool opening = _screen != Screen::InGameMenu;
+    if (opening) {
         _scriptRunner->run(kInGameMenuOpenScript);
     }
+    openInGameMenuPage(tab);
+    // The page it comes up on runs the page script, and it comes up with the
+    // sound of a panel added.
+    if (opening) {
+        onInGameMenuPageChanged();
+        _services.game.guiSounds.play(_services.game.guiSounds.getPanelAdded());
+    }
+}
+
+void Game::openInGameMenuPage(InGameMenuTab tab) {
     setCursorType(CursorType::Default);
     // The menus end the choice of a party member to use an item on.
     cancelPartyItemTarget();
-    switch (tab) {
-    case InGameMenuTab::Equipment:
-        _inGame->openEquipment();
-        break;
-    case InGameMenuTab::Inventory:
-        _inGame->openInventory();
-        break;
-    case InGameMenuTab::Character:
-        _inGame->openCharacter();
-        break;
-    case InGameMenuTab::Abilities:
-        _inGame->openAbilities();
-        break;
-    case InGameMenuTab::Party:
-        _inGame->openPartySelection();
-        break;
-    case InGameMenuTab::Messages:
-        _inGame->openMessages();
-        break;
-    case InGameMenuTab::Journal:
-        _inGame->openJournal();
-        break;
-    case InGameMenuTab::Map:
-        _inGame->openMap();
-        break;
-    case InGameMenuTab::Options:
-        _inGame->openOptions();
-        break;
-    default:
-        break;
-    }
+    _inGame->open(tab);
     changeScreen(Screen::InGameMenu);
+}
+
+void Game::onInGameMenuPageChanged() {
+    _scriptRunner->run(kInGameMenuPageScript);
 }
 
 void Game::openContainer(const std::shared_ptr<Object> &container) {
@@ -10402,6 +11257,11 @@ void Game::openContainer(const std::shared_ptr<Object> &container) {
     setCursorType(CursorType::Default);
     if (_container) {
         _container->open(container);
+        // The pointer goes to the middle of the OK button as the screen opens,
+        // and back where it was as the screen closes.
+        if (_screen != Screen::Container) {
+            _containerPointerReturn = _container->pointAtControl("BTN_OK");
+        }
     }
     if (_coop) {
         _coop->onContainerOpened(*container);
@@ -10431,6 +11291,7 @@ void Game::openStore(const std::shared_ptr<Store> &store) {
     }
     changeScreen(Screen::Store);
     _services.game.guiSounds.play(_services.game.guiSounds.getPanelAdded());
+    endBark();
 }
 
 void Game::closeStore() {
@@ -10446,7 +11307,21 @@ void Game::closeStore() {
     }
 }
 
+// No party selection opens while the player controls a companion, or over
+// one already open, nor, unless a script opens it, in an area that cannot be
+// left. It needs an area, as the games need the player to be in one: the
+// checks of whether the party may change read it. One a script opens comes up
+// with the sound of a panel coming up.
 void Game::openPartySelection(const PartySelectionContext &ctx) {
+    if (_screen == Screen::PartySelection || _party.controlledNpc() != kNpcPlayer || !_module || !_module->area()) {
+        return;
+    }
+    if (!ctx.openedByScript && _module->area()->isUnescapable()) {
+        return;
+    }
+    if (ctx.openedByScript) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getPanelAdded());
+    }
     stopMovement();
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
@@ -10496,7 +11371,7 @@ bool Game::isPartySelectionRealized(
 bool Game::reconcilePartySelection(
     const std::vector<int> &selectedNpcs) {
     if (!_module || !_module->area()) {
-        warn("Party selection: no active Area");
+        warn("Party selection: no active Area", LogChannel::Game);
         return false;
     }
 
@@ -10506,7 +11381,8 @@ bool Game::reconcilePartySelection(
         if (!_party.isRosterIdentityValid(identity) || requested[npc] ||
             !_party.isRosterAvailable(identity)) {
             warn("Party selection: NPC is not available: " +
-                 std::to_string(npc));
+                     std::to_string(npc),
+                 LogChannel::Game);
             return false;
         }
         requested[npc] = true;
@@ -10579,7 +11455,8 @@ bool Game::reconcilePartySelection(
         }
         if (!member || !_party.addMember(npc, member)) {
             warn("Party selection: could not realize NPC: " +
-                 std::to_string(npc));
+                     std::to_string(npc),
+                 LogChannel::Game);
             return false;
         }
         // A companion joining takes up the alignment its influence gives.
@@ -10628,8 +11505,6 @@ bool Game::canPanelTakeScreenFrom(Screen screen) {
     switch (screen) {
     case Screen::None:
     case Screen::InGame:
-    case Screen::InGameMenu:
-    case Screen::Conversation:
         return true;
     default:
         // Every other screen owns the whole display and has somewhere of its
@@ -10719,11 +11594,16 @@ void Game::openGalaxyMap(int initialPlanet) {
     if (!canPanelTakeScreenFrom(_screen)) {
         return;
     }
-    openPanelScreen(_galaxyMap, Screen::GalaxyMap, [initialPlanet](GalaxyMap &map) {
+    const bool opened = openPanelScreen(_galaxyMap, Screen::GalaxyMap, [initialPlanet](GalaxyMap &map) {
         // The panel decides what the routine's planet means: K2 has to record
         // where the party already is before anything can move the selection.
         map.prepare(initialPlanet);
     });
+    // The map opens with the sound of a panel coming up.
+    if (opened) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getPanelAdded());
+        endBark();
+    }
 }
 
 // A workbench is also opened from a conversation, which waits under it.
@@ -10774,56 +11654,6 @@ bool Game::holdsConversation() const {
     return pausesWorld(_screen);
 }
 
-void Game::serializePazaakPartyTable(resource::Gff &ptGff) const {
-    auto replaceField = [&ptGff](resource::Gff::Field replacement) {
-        auto &fields = ptGff.fields();
-        auto found = std::find_if(fields.begin(), fields.end(), [&replacement](const auto &field) {
-            return field.label == replacement.label;
-        });
-        if (found == fields.end()) {
-            fields.push_back(std::move(replacement));
-        } else {
-            *found = std::move(replacement);
-        }
-    };
-
-    replaceField(resource::Gff::Field::newDword(
-        "PT_GOLD",
-        static_cast<uint32_t>(std::max(0, _party.gold()))));
-    if (!_party.hasValidPazaakData()) {
-        return;
-    }
-
-    // Only the entries the running title actually stores are written back.
-    std::vector<std::shared_ptr<resource::Gff>> cardEntries;
-    const auto &savedCounts = _party.pazaakCardCounts();
-    for (size_t i = 0; i < _party.pazaakCardCount(); ++i) {
-        int count = savedCounts[i];
-        cardEntries.push_back(
-            resource::Gff::Builder()
-                .field(resource::Gff::Field::newByte(
-                    "PT_PAZAAKCOUNT",
-                    static_cast<uint32_t>(count)))
-                .build());
-    }
-    replaceField(resource::Gff::Field::newList(
-        "PT_PAZAAKCARDS",
-        std::move(cardEntries)));
-
-    std::vector<std::shared_ptr<resource::Gff>> sideEntries;
-    for (int cardId : _party.pazaakSideDeck()) {
-        sideEntries.push_back(
-            resource::Gff::Builder()
-                .field(resource::Gff::Field::newInt(
-                    "PT_PAZSIDECARD",
-                    cardId))
-                .build());
-    }
-    replaceField(resource::Gff::Field::newList(
-        "PT_PAZSIDELIST",
-        std::move(sideEntries)));
-}
-
 bool Game::playPazaak(
     int opponentDeck,
     std::string continuationScript,
@@ -10851,12 +11681,11 @@ bool Game::playPazaak(
     // A match always plays with the cards the player actually owns, read
     // from PARTYTABLE.res. Only the developer command uses temporary cards.
     if (!_party.hasValidPazaakData()) {
-        error("Unable to start Pazaak: PARTYTABLE.res has no valid Pazaak data");
+        error("Unable to start Pazaak: PARTYTABLE.res has no valid Pazaak data", LogChannel::Game);
         return false;
     }
-    int cardTypes = static_cast<int>(
-        (isTSL() ? Party::kK2PazaakCardCount : Party::kK1PazaakCardCount) - 1);
-    std::array<std::optional<size_t>, Party::kMaxPazaakCardCount> collectionIndex;
+    const int cardTypes = static_cast<int>(isTSL() ? Party::kK2PazaakCardTypes : Party::kK1PazaakCardTypes);
+    std::array<std::optional<size_t>, Party::kMaxPazaakCardTypes> collectionIndex;
     const auto &counts = _party.pazaakCardCounts();
     size_t ownedCards = 0;
     for (int cardId = 0; cardId < cardTypes; ++cardId) {
@@ -10865,7 +11694,7 @@ bool Game::playPazaak(
         }
         auto definition = getPazaakCardDefinition(cardId, isTSL());
         if (!definition) {
-            error("Unable to start Pazaak: invalid player collection card ID");
+            error("Unable to start Pazaak: invalid player collection card ID", LogChannel::Game);
             return false;
         }
         collectionIndex[cardId] = params.collection.size();
@@ -10874,7 +11703,7 @@ bool Game::playPazaak(
         ownedCards += static_cast<size_t>(counts[cardId]);
     }
     if (ownedCards < pazaak::kSideDeckSize) {
-        error("Unable to start Pazaak: player owns fewer than ten side-deck cards");
+        error("Unable to start Pazaak: player owns fewer than ten side-deck cards", LogChannel::Game);
         return false;
     }
 
@@ -10884,7 +11713,7 @@ bool Game::playPazaak(
         })) {
         for (int cardId : savedSideDeck) {
             if (cardId >= cardTypes || !collectionIndex[cardId]) {
-                error("Unable to start Pazaak: saved side deck is not owned");
+                error("Unable to start Pazaak: saved side deck is not owned", LogChannel::Game);
                 return false;
             }
             params.initialChosenCards.push_back(*collectionIndex[cardId]);
@@ -10897,16 +11726,16 @@ bool Game::playPazaak(
         try {
             auto decks = _services.resource.twoDas.get("pazaakdecks");
             if (!decks) {
-                error("Unable to start Pazaak: pazaakdecks.2da is missing");
+                error("Unable to start Pazaak: pazaakdecks.2da is missing", LogChannel::Resources);
                 return false;
             }
             params.opponentSideDeck = loadPazaakOpponentDeck(*decks, opponentDeck, isTSL());
         } catch (const std::exception &e) {
-            error("Unable to read pazaakdecks.2da: " + std::string(e.what()));
+            error("Unable to read pazaakdecks.2da: " + std::string(e.what()), LogChannel::Resources);
             return false;
         }
         if (!params.opponentSideDeck) {
-            error("Unable to start Pazaak: invalid opponent deck row in pazaakdecks.2da");
+            error("Unable to start Pazaak: invalid opponent deck row in pazaakdecks.2da", LogChannel::Resources);
             return false;
         }
     }
@@ -10955,6 +11784,7 @@ bool Game::startPazaakFlow(
     _pazaakTutorial = {};
     params.availableCredits = _party.gold();
     params.paceAutomaticDraws = _pazaakPaceAutomaticDraws;
+    params.standWhenAhead = isTSL();
     if (auto player = _party.player()) {
         params.playerName = player->name();
     }
@@ -10993,7 +11823,7 @@ bool Game::startPazaakFlow(
             std::move(mainDeckFactory),
             std::move(firstParticipantSelector));
     } catch (const std::exception &e) {
-        error("Unable to create Pazaak session: " + std::string(e.what()));
+        error("Unable to create Pazaak session: " + std::string(e.what()), LogChannel::Game);
         releasePazaakFlow(true);
         return false;
     }
@@ -11066,6 +11896,7 @@ void Game::showPazaakSetup() {
     }
     if (_pazaakSetup) {
         _pazaakSetup->refresh();
+        _pazaakSetup->placeKeyboard();
     }
     changeScreen(Screen::PazaakSetup);
     introducePazaakSideDeck();
@@ -11092,13 +11923,13 @@ void Game::showPazaakBoard() {
         const auto &collection = _pazaakSession->collection();
         const auto &chosen = _pazaakSession->chosenCards();
         if (chosen.size() != selected.size()) {
-            error("Unable to persist Pazaak side deck: selection is incomplete");
+            error("Unable to persist Pazaak side deck: selection is incomplete", LogChannel::Game);
             return;
         }
         for (size_t i = 0; i < chosen.size(); ++i) {
             if (chosen[i] >= collection.size() ||
                 collection[chosen[i]].persistentId < 0) {
-                error("Unable to persist Pazaak side deck: invalid collection mapping");
+                error("Unable to persist Pazaak side deck: invalid collection mapping", LogChannel::Game);
                 return;
             }
             selected[i] = collection[chosen[i]].persistentId;
@@ -11228,22 +12059,24 @@ void Game::queuePazaakHelp(std::vector<std::vector<int>> groups, std::vector<Paz
     });
 }
 
-// A run's page that cannot be shown ends it.
-bool Game::showPazaakHelpPage(const std::shared_ptr<PazaakHelp> &help, size_t page) {
+// A run's page that cannot be shown ends it. A page turned to within its
+// group turns in the box shown, so the box does not sound again; a group
+// is a box of its own.
+bool Game::showPazaakHelpPage(const std::shared_ptr<PazaakHelp> &help, size_t page, bool turned) {
     const auto &pages = help->groups[help->group];
     const bool first = help->group == 0 && page == 0;
     auto &strings = _services.resource.strings;
-    auto turn = [this, help](size_t to) {
-        if (!showPazaakHelpPage(help, to) && help->onDone) {
+    auto turn = [this, help](size_t to, bool withinGroup) {
+        if (!showPazaakHelpPage(help, to, withinGroup) && help->onDone) {
             help->onDone();
         }
     };
     auto next = [this, help, page, turn]() {
         if (page + 1 < help->groups[help->group].size()) {
-            turn(page + 1);
+            turn(page + 1, true);
         } else if (help->group + 1 < help->groups.size()) {
             ++help->group;
-            turn(0);
+            turn(0, false);
         } else if (help->onDone) {
             help->onDone();
         }
@@ -11253,17 +12086,17 @@ bool Game::showPazaakHelpPage(const std::shared_ptr<PazaakHelp> &help, size_t pa
     if (page > 0 || (first && help->cancelStrRef >= 0)) {
         auto back = [help, page, turn]() {
             if (page > 0) {
-                turn(page - 1);
+                turn(page - 1, true);
             } else if (help->onCancel) {
                 help->onCancel();
             }
         };
-        shown = showConfirmPopup(text, next, back);
+        shown = showConfirmPopup(text, next, back, std::nullopt, !turned);
         if (shown) {
             _confirmPopup->setCancelText(strings.getText(page > 0 ? kPazaakBackStrRef : help->cancelStrRef));
         }
     } else {
-        shown = showMessagePopup(text, "", next);
+        shown = showMessagePopup(text, "", next, std::nullopt, !turned);
     }
     if (shown) {
         _confirmPopup->setConfirmText(strings.getText(kPazaakContinueStrRef));
@@ -11583,10 +12416,11 @@ bool Game::isForcedLevelUpOpen() const {
 }
 
 // Finishing a forced level-up resumes play if the level-up paused it; a pause
-// the player had put on stays.
+// the player had put on stays. A level-up the character page opened lies
+// over the menu, which does not open again as it closes.
 void Game::closeLevelUp(bool forced) {
     if (!forced) {
-        openInGameMenu(InGameMenuTab::Character);
+        openInGameMenuPage(InGameMenuTab::Character);
         return;
     }
     if (_levelUpPaused) {
@@ -11670,7 +12504,9 @@ void Game::startCharacterGeneration() {
     }
     withLoadingScreen(kClassSelectionLoadScreen, [this]() {
         _charGen->startCreation();
-        _loadScreen->setProgress(100);
+        if (_loadScreen) {
+            _loadScreen->setProgress(100);
+        }
         render();
         if (!isTSL()) {
             playMusic(_charGen->musicResRef());
@@ -11699,13 +12535,13 @@ bool Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
             dialog = _services.resource.dialogs.get(resRef);
         }
     } catch (const std::exception &e) {
-        warn("Game: conversation load failed: " + resRef + ": " + e.what());
+        warn("Game: conversation load failed: " + resRef + ": " + e.what(), LogChannel::Resources);
         _globalFade.finishDialog(admission);
         setDialogUnderWay(false);
         return false;
     }
     if (!dialog) {
-        warn("Game: conversation not found or invalid: " + resRef);
+        warn("Game: conversation not found or invalid: " + resRef, LogChannel::Resources);
         _globalFade.finishDialog(admission);
         setDialogUnderWay(false);
         return false;
@@ -12071,11 +12907,13 @@ void Game::finishPostDialogCharacterSwitch() {
     if (_screen == Screen::PartySelection) {
         return;
     }
-    // The lead passes to the next member, one step at a time, until the
-    // companion leads; each step is a leader change of its own. A companion
-    // that is gone never leads, so the lead goes once round the party.
-    for (int step = 0; step < _party.getSize() && _party.getLeader() != companion; ++step) {
-        _party.switchLeader(false);
+    // The lead goes back to the companion in one leader change, unless it is
+    // gone or already leads.
+    for (int index = 1; companion && index < _party.getSize(); ++index) {
+        if (_party.getMember(index) == companion) {
+            _party.changeLeader(index, false);
+            break;
+        }
     }
 }
 
@@ -12094,6 +12932,10 @@ void Game::setBaseItemCostMultiplier(int baseItem, float multiplier) {
 // open message box or tutorial window stays up. Its close returns to the
 // screen the same way (closeStation).
 void Game::changeScreen(Screen screen) {
+    // A pending status summary waits again in full once play is back.
+    if (_screen == Screen::InGame && screen != Screen::InGame && _hud) {
+        _hud->restartStatusSummaryWait();
+    }
     // In TSL a screen opening over play ends a mouse look the right button
     // toggled on; the Mouse Look option holds.
     if (isTSL() && screen != _screen && screen != Screen::InGame) {
@@ -12121,6 +12963,10 @@ void Game::changeScreen(Screen screen) {
     if (_tutorial) {
         _tutorialPopup->hide();
         finishTutorialWindow(false);
+    }
+    if (_screen == Screen::Container && screen != Screen::Container && _containerPointerReturn) {
+        movePointerTo(*_containerPointerReturn);
+        _containerPointerReturn.reset();
     }
     _screen = screen;
     if (auto opened = getScreenGUI()) {
@@ -12188,6 +13034,16 @@ GameGUI *Game::guiForScreen(Screen screen) const {
     }
 }
 
+// The store and the galaxy map end a bark under way, its sound with it, as
+// both games do as they open.
+void Game::endBark() {
+    setBarkBubbleText("", 0.0f);
+    if (_barkVoice) {
+        _barkVoice->stop();
+        _barkVoice.reset();
+    }
+}
+
 void Game::setBarkBubbleText(std::string text, float duration, uint32_t speaker, bool ignoresDistance) {
     if (_coop && _coop->isHost()) {
         // Co-op: the host's barks show on every player's screen.
@@ -12204,34 +13060,42 @@ void Game::setBarkBubblePlace(int x, int y) {
     }
 }
 
+void Game::setBarkBubbleVoice(std::shared_ptr<audio::AudioSource> voice) {
+    if (_hud) {
+        _hud->barkBubble().setVoice(std::move(voice));
+    }
+}
+
 void Game::bark(Object &speaker, int strRef) {
     const std::string text = getInterfaceText(strRef);
     setBarkBubbleText(text, Conversation::spokenLineSeconds(text), speaker.id());
-    playBarkSound(speaker, _services.resource.strings.getSound(strRef));
+    setBarkBubbleVoice(playBarkSound(speaker, _services.resource.strings.getSound(strRef)));
 }
 
 void Game::bark(int strRef) {
     const std::string text = getInterfaceText(strRef);
     setBarkBubbleText(text, Conversation::spokenLineSeconds(text));
-    startBarkVoice(_services.resource.strings.getSound(strRef), std::nullopt);
+    setBarkBubbleVoice(startBarkVoice(_services.resource.strings.getSound(strRef), std::nullopt));
 }
 
-void Game::startBarkVoice(const std::string &sound, std::optional<glm::vec3> position) {
+std::shared_ptr<audio::AudioSource> Game::startBarkVoice(const std::string &sound, std::optional<glm::vec3> position) {
     if (_barkVoice) {
         _barkVoice->stop();
     }
     auto clip = _services.resource.audioClips.get(sound);
     _barkVoice = clip ? _services.audio.mixer.play(std::move(clip), AudioType::Voice, kBarkSoundGroup, 1.0f, false, position)
                       : nullptr;
+    return _barkVoice;
 }
 
-void Game::playBarkSound(Object &speaker, const std::string &sound) {
-    startBarkVoice(sound, speaker.position());
+std::shared_ptr<audio::AudioSource> Game::playBarkSound(Object &speaker, const std::string &sound) {
+    auto voice = startBarkVoice(sound, speaker.position());
     if (auto *creature = dyn_cast<Creature>(&speaker)) {
         if (auto lip = _services.resource.lips.get(sound)) {
             creature->talkOnce(lip);
         }
     }
+    return voice;
 }
 
 void Game::addFeedbackMessage(int strRef, const std::map<int, std::string> &tokens) {
@@ -12255,6 +13119,22 @@ void Game::cancelPartyItemTarget() {
     }
 }
 
+bool Game::actionKeysLive() const {
+    return _hud && _screen == Screen::InGame && !_dialogUnderWay && !_gameOver;
+}
+
+void Game::pressTargetActionKey(int column) {
+    if (actionKeysLive()) {
+        _hud->pressTargetActionKey(column);
+    }
+}
+
+void Game::pressPersonalActionKey(int bar) {
+    if (actionKeysLive()) {
+        _hud->pressPersonalActionKey(bar);
+    }
+}
+
 void Game::submitStatusSummary(
     StatusSummaryCategory category,
     int amount,
@@ -12263,6 +13143,25 @@ void Game::submitStatusSummary(
     // A suppressed report leaves no trace; the summary option decides at
     // presentation.
     _statusSummary.submit(category, amount, std::move(items));
+}
+
+bool Game::statusSummaryMayCome() const {
+    return !_dialogUnderWay && !hasModalPanel() && !_globalFade.fading() && !_globalFade.heldForDialog() &&
+           !_globalFade.obscuring();
+}
+
+void Game::pauseForStatusSummary() {
+    _statusSummaryPausedGame = !isPausedAtFrameEnd() && !_dialogUnderWay;
+    if (_statusSummaryPausedGame) {
+        setPaused(true);
+    }
+}
+
+void Game::endStatusSummaryPause() {
+    if (_statusSummaryPausedGame) {
+        setPaused(false);
+    }
+    _statusSummaryPausedGame = false;
 }
 
 void Game::finishStatusSummaryCycle() {
@@ -12277,6 +13176,21 @@ void Game::finishStatusSummaryCycle() {
     }
 }
 
+/** The largest percentage a plot's experience is taken at, which keeps the product in range. */
+static constexpr int64_t kMaxPlotXPPercentage = 1'000'000'000;
+/**
+ * How far above a whole percentage a conversation's fraction may stand and
+ * still count as it: 0.15 held as a float is a hair above fifteen percent.
+ */
+static constexpr float kPlotXPPercentageTolerance = 1e-4f;
+
+// A whole percentage of a plot's experience, rounded up.
+static int plotXPShare(int plotXP, int64_t percentage) {
+    const int64_t scaled = static_cast<int64_t>(plotXP) * std::clamp(percentage, -kMaxPlotXPPercentage, kMaxPlotXPPercentage);
+    const int64_t share = scaled > 0 ? (scaled + 99) / 100 : scaled / 100;
+    return static_cast<int>(std::clamp<int64_t>(share, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
+}
+
 void Game::awardPlotXP(const std::string &plotName, int percentage) {
     if (plotName.empty() || percentage == 0) {
         return;
@@ -12285,20 +13199,19 @@ void Game::awardPlotXP(const std::string &plotName, int percentage) {
     if (baseXP == 0) {
         return;
     }
-    int amount = static_cast<int>((static_cast<int64_t>(baseXP) * percentage) / 100);
-    _party.awardXP(amount, XPSource::Plot);
+    _party.awardXP(plotXPShare(baseXP, percentage), XPSource::Plot);
 }
 
 void Game::awardPlotXPByIndex(int plotIndex, float fraction) {
-    if (plotIndex < 0 || fraction == 0.0f) {
+    if (plotIndex < 0 || !(fraction > 0.0f)) {
         return;
     }
     int baseXP = _journal.plotXP(plotIndex);
     if (baseXP == 0) {
         return;
     }
-    int amount = static_cast<int>(baseXP * fraction);
-    _party.awardXP(amount, XPSource::Plot);
+    const float percentage = std::min(std::ceil(fraction * 100.0f - kPlotXPPercentageTolerance), static_cast<float>(kMaxPlotXPPercentage));
+    _party.awardXP(plotXPShare(baseXP, static_cast<int64_t>(percentage)), XPSource::Plot);
 }
 
 void Game::registerCutsceneAuditCommand() {
@@ -12421,7 +13334,7 @@ void Game::auditCutsceneFrame() {
 bool Game::setDialogPlaceableCamera(int cameraId) {
     debug(str(boost::format("Cutscene: tick %u placeable camera %d (conversation %s)") % _tickCount % cameraId %
               (isConversationActive() ? "active" : "inactive")),
-          LogChannel::Conversation);
+          LogChannel::GameConversation);
     if (!isConversationActive() || !_conversation || !_module || !_module->area()) {
         return false;
     }
@@ -12799,6 +13712,38 @@ void Game::consoleExplain(const ConsoleArgs &args) {
     }
 }
 
+// A spec replaces every level, as the logsev option does at startup, until
+// the game closes.
+void Game::consoleLogSeverity(const ConsoleArgs &args) {
+    if (args.size() == 1) {
+        _console.printLine(formatLogSpec(Logger::instance.spec()));
+        return;
+    }
+    std::string text;
+    for (size_t i = 1; i < args.size(); ++i) {
+        text += std::string(*args[i]) + " ";
+    }
+    auto parsed = parseLogSpec(text);
+    if (!parsed.warnings.empty()) {
+        for (const auto &warning : parsed.warnings) {
+            _console.printLine("logsev: " + warning);
+        }
+        _console.printLine("logsev: levels unchanged");
+        return;
+    }
+    auto applied = formatLogSpec(parsed.spec);
+    auto line = "Log levels changed from the console: " + formatLogSpec(Logger::instance.spec()) + " -> " + applied;
+    bool shownBefore = Logger::instance.isEnabled(LogChannel::Global, LogSeverity::Info);
+    if (shownBefore) {
+        info(line);
+    }
+    Logger::instance.setSpec(parsed.spec);
+    if (!shownBefore) {
+        info(line);
+    }
+    _console.printLine("Log levels changed to " + applied);
+}
+
 // The free camera is the first-person camera flown off the player: WASD/QZ
 // move it, the mouse aims it. These commands exist so a viewpoint found by
 // hand can be replayed exactly from a commands file - camstatus prints the
@@ -13026,16 +13971,18 @@ void Game::consoleShowBark(const ConsoleArgs &args) {
 
 void Game::consoleSkipMovie(const ConsoleArgs &args) {
     consoleCheckUsage(args, 0, 0, "");
+    // The movie playing ends, and the movies queued after it with it
+    // (upstream).
+    _movieQueue.clear();
     if (!_movie) {
         return;
     }
-    // End the movie as finishing it does. Leaving the movie override set froze
-    // the global fade at whatever it was when the movie started, so a skipped
-    // opening left the whole session behind an opaque fade.
+    // End the movie at once, as finishing it does. Leaving the movie override
+    // set froze the global fade at whatever it was when the movie started, so
+    // a skipped opening left the whole session behind an opaque fade.
     _movie.reset();
     _globalFade.setMovieOverride(false);
     _timingDiscontinuity = true;
-    playNextMovie();
 }
 
 void Game::consoleShowPopup(const ConsoleArgs &args) {
@@ -13150,7 +14097,8 @@ bool Game::showMessagePopup(
     const std::string &message,
     const std::string &iconResRef,
     std::function<void()> onConfirm,
-    const std::optional<PopupColors> &colors) {
+    const std::optional<PopupColors> &colors,
+    bool openSound) {
     if (!_confirmPopup) {
         _confirmPopup = tryLoadGUI<ConfirmPopup>();
     }
@@ -13161,12 +14109,14 @@ bool Game::showMessagePopup(
     // steering and mouse-look held when it opens stop now.
     stopMovement();
     putMessagePopupOnTop();
-    _confirmPopup->show(message, iconResRef, std::move(onConfirm), colors);
+    _confirmPopup->show(message, iconResRef, std::move(onConfirm), colors, openSound);
     return true;
 }
 
+// TSL adds a script's message box without its opening sound.
 void Game::showScriptMessageBox(const std::string &text, const std::string &iconResRef) {
-    if (!showMessagePopup(text, boost::to_lower_copy(iconResRef), [this]() { releaseBoxPause(_scriptBoxHoldsPause); })) {
+    auto onConfirm = [this]() { releaseBoxPause(_scriptBoxHoldsPause); };
+    if (!showMessagePopup(text, boost::to_lower_copy(iconResRef), std::move(onConfirm), std::nullopt, false)) {
         return;
     }
     holdBoxPause(_scriptBoxHoldsPause);
@@ -13204,7 +14154,8 @@ bool Game::showConfirmPopup(
     const std::string &message,
     std::function<void()> onConfirm,
     std::function<void()> onCancel,
-    const std::optional<PopupColors> &colors) {
+    const std::optional<PopupColors> &colors,
+    bool openSound) {
     if (!_confirmPopup) {
         _confirmPopup = tryLoadGUI<ConfirmPopup>();
     }
@@ -13213,7 +14164,7 @@ bool Game::showConfirmPopup(
     }
     stopMovement();
     putMessagePopupOnTop();
-    _confirmPopup->showConfirm(message, std::move(onConfirm), std::move(onCancel), colors);
+    _confirmPopup->showConfirm(message, std::move(onConfirm), std::move(onCancel), colors, openSound);
     return true;
 }
 
@@ -13241,13 +14192,8 @@ void Game::queryExit() {
         exitFreeLook();
     }
     if (!isPausedAtFrameEnd() && !_dialogUnderWay) {
-        // The pause also counts as an autopause, unless the autopause delay
-        // window is open, which it uses up instead.
-        const bool delayed = _autoPauseDelayWindow > 0.0f;
-        setPaused(true, PauseReason::Player, !delayed);
-        if (delayed) {
-            deferAutoPause(AutoPauseReason::EnemySighted);
-        }
+        // The pause also counts as an autopause.
+        setPaused(true, PauseReason::Player, true);
     }
     showConfirmPopup(_services.resource.strings.getText(kExitGameQuestionStrRef), [this]() { quit(); });
 }

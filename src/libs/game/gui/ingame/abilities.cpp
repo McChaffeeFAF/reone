@@ -57,11 +57,25 @@ static constexpr int kStrRefCostPerUse = 41905;
 static constexpr int kStrRefAdjustment = 47888;
 static constexpr int kStrRefDarkSide = 41890;
 static constexpr int kStrRefLightSide = 41891;
+/** TSL's name and description of a secret power the character has yet to learn. */
+static constexpr int kStrRefUnknownPower = 125555;
+static constexpr int kStrRefUnknownPowerDescription = 125556;
+/** The text of a value a secret power keeps hidden. */
+static constexpr char kHiddenValue[] = "--";
 
-// The tutorials each view asks for as it opens, in TSL.
+// A skill row is 42 high, its icon square 42 across; the list's room left
+// only spaces the rows. TSL draws the icon 27 across, 7 in from the
+// square's left and top.
+static constexpr int kSkillRowHeight = 42;
+static constexpr gui::IconInset kTSLSkillIconInset {42.0f, 7.0f, 27.0f};
+
+// The tutorials each view asks for as it opens.
 static constexpr int kSkillsViewTutorial = 36;
 static constexpr int kFeatsViewTutorial = 37;
 static constexpr int kPowersViewTutorial = 38;
+
+/** TSL's icon of a power a player-made character has yet to learn. */
+static constexpr char kSecretPowerIcon[] = "ip_secret";
 
 void AbilitiesMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
@@ -78,7 +92,6 @@ void AbilitiesMenu::onGUILoaded() {
     _controls.LB_DESC->setProtoMatchContent(true);
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
-        useK2ShellTitle(_controls.LBL_ABILITIES);
         _controls.LB_DESC_FEATS->setProtoMatchContent(true);
     }
     useK1ListEntryColors(protoItem);
@@ -89,25 +102,35 @@ void AbilitiesMenu::onGUILoaded() {
     } else {
         protoItem.setIconFrameHilight(std::nullopt, true);
     }
-    _controls.LB_ABILITY->setOnItemClick([this](const std::string &item) {
-        showSkill(static_cast<SkillType>(stoi(item)));
-    });
+    // A press selects a skill row, as the keys do; the pointer passing over
+    // the rows selects none.
+    _controls.LB_ABILITY->setSelectionMode(ListBox::SelectionMode::OnClick);
 
     // The powers and feats views share one chain of icons over the list.
     IconSelectionCallbacks callbacks;
     callbacks.onItemFocus = [this](const std::string &item) {
         if (_view == View::Feats) {
+            _featFocus = item;
             showFeat(static_cast<FeatType>(stoi(item)));
         } else if (_view == View::Powers) {
+            _powerFocus = item;
             showPower(static_cast<SpellType>(stoi(item)));
         }
     };
     auto &scrollBar = *_controls.LB_ABILITY->scrollBarOrNull();
     _listScrollBarExtent = scrollBar.extent();
+    // The chart shows what the character owns.
     _chain = addIconSelectionChain(
-        *_gui, isTSL(), _presentation.textures, "ICONCHAIN_ABILITIES", *_controls.LB_ABILITY, _hilightColor, std::move(callbacks));
+        *_gui, isTSL(), _presentation.textures, "ICONCHAIN_ABILITIES", *_controls.LB_ABILITY, _hilightColor, std::move(callbacks),
+        IconChainLook::Owned);
     _chainScrollBarExtent = scrollBar.extent();
     _chain->setVisible(false);
+    // The chart takes its cells from the layout's rows before the skill rows
+    // take their own height.
+    _controls.LB_ABILITY->setItemAuthoredHeight(kSkillRowHeight);
+    if (_game.isTSL()) {
+        protoItem.setIconInset(kTSLSkillIconInset);
+    }
 
     _controls.BTN_SKILLS->setOnClick([this]() {
         setView(View::Skills);
@@ -127,19 +150,25 @@ void AbilitiesMenu::onGUILoaded() {
         _controls.BTN_CHANGE2->setOnClick([this]() { changeCharacter(2); });
         // The arrows step through the party: left to the member before the
         // leader, right to the next.
-        findControl<Button>("BTN_CHARLEFT")->setOnClick([this]() {
-            if (_game.party().selectPreviousStandingMember()) {
-                refreshControls();
-            }
-        });
-        findControl<Button>("BTN_CHARRIGHT")->setOnClick([this]() {
-            if (_game.party().selectNextStandingMember()) {
-                refreshControls();
-            }
-        });
+        if (auto left = findControl<Button>("BTN_CHARLEFT")) {
+            left->setOnClick([this]() {
+                if (stepMenuCharacter(-1)) {
+                    refreshControls();
+                }
+            });
+        }
+        if (auto right = findControl<Button>("BTN_CHARRIGHT")) {
+            right->setOnClick([this]() {
+                if (stepMenuCharacter(1)) {
+                    refreshControls();
+                }
+            });
+        }
     }
 
     loadSkills();
+    // The view last chosen, in this session or an earlier one.
+    _view = _game.abilitiesView();
 }
 
 std::vector<AbilitiesMenu::Entry> AbilitiesMenu::entriesFor(Tab tab, const CreatureAttributes &attributes,
@@ -178,19 +207,26 @@ void AbilitiesMenu::loadSkills() {
         _skills.insert(std::make_pair(skill, std::move(skillInfo)));
     }
 
+    // The skills are listed in their table's order.
     _controls.LB_ABILITY->clearItems();
-    for (auto &skill : _skills) {
+    for (SkillType skill : kSkills) {
+        const SkillInfo &info = _skills.at(skill);
         ListBox::Item item;
-        item.tag = std::to_string(static_cast<int>(skill.second.skill));
-        item.text = skill.second.name;
+        item.tag = std::to_string(static_cast<int>(info.skill));
+        item.text = info.name;
         item.iconFrame = itemFrameTexture(1);
-        item.iconTexture = skill.second.icon;
+        item.iconTexture = info.icon;
         _controls.LB_ABILITY->addItem(std::move(item));
     }
 }
 
-// KotOR shows the leader's portrait above the readout.
+// KotOR shows the leader's portrait above the readout. Each view starts
+// again from its first entry.
 void AbilitiesMenu::refreshControls() {
+    _controls.LB_ABILITY->clearSelection();
+    _skillRow = -1;
+    _featFocus.clear();
+    _powerFocus.clear();
     refreshPortraits();
     if (!isTSL() && _controls.LBL_PORTRAIT) {
         _controls.LBL_PORTRAIT->setBorderFill(_game.party().getLeader()->portraitResRefForGoodEvil());
@@ -208,7 +244,11 @@ void AbilitiesMenu::setView(View view) {
     if (view == View::Powers && !jedi) {
         view = View::Skills;
     }
+    if (_view == View::Skills) {
+        _skillRow = _controls.LB_ABILITY->selectedItemIndex();
+    }
     _view = view;
+    _game.setAbilitiesView(view);
 
     // Ours: the layout decides (the K2 GUI profile presents K2's layout in K1).
     const bool tsl = isTSL();
@@ -242,7 +282,7 @@ void AbilitiesMenu::setView(View view) {
     _controls.LB_ABILITY->setVisible(view == View::Skills);
     _controls.LB_ABILITY->scrollBarOrNull()->setExtent(view == View::Skills ? _listScrollBarExtent : _chainScrollBarExtent);
     _chain->setVisible(view != View::Skills);
-    // Only the skills view's list takes the keyboard; the other views hide it.
+    // The view's list or chart takes the keyboard.
     _gui->clearActiveControl();
     describe("", "");
 
@@ -252,16 +292,16 @@ void AbilitiesMenu::setView(View view) {
         break;
     case View::Powers:
         showPowersView(*leader);
+        _gui->setActiveControl(*_chain);
         break;
     case View::Feats:
         showFeatsView(*leader);
+        _gui->setActiveControl(*_chain);
         break;
     }
-    if (_game.isTSL()) {
-        _game.requestTutorialWindow(view == View::Skills   ? kSkillsViewTutorial
-                                    : view == View::Feats  ? kFeatsViewTutorial
-                                                           : kPowersViewTutorial);
-    }
+    _game.requestTutorialWindow(view == View::Skills  ? kSkillsViewTutorial
+                                : view == View::Feats ? kFeatsViewTutorial
+                                                      : kPowersViewTutorial);
 }
 
 void AbilitiesMenu::showSkillsView() {
@@ -269,11 +309,14 @@ void AbilitiesMenu::showSkillsView() {
     _controls.LBL_SKILLRANK->setTextMessage(strings.getText(kStrRefSkillRank));
     _controls.LBL_BONUS->setTextMessage(strings.getText(kStrRefBonus));
     _controls.LBL_TOTAL->setTextMessage(strings.getText(kStrRefTotalRank));
-    // The list takes the keyboard afresh, which selects and shows its first
-    // skill; an empty list shows none.
+    // The list takes the keyboard afresh, which selects its first skill,
+    // then goes back to the skill shown last; an empty list shows none.
     _controls.LB_ABILITY->clearSelection();
     _gui->clearActiveControl();
     _gui->setActiveControl(*_controls.LB_ABILITY);
+    if (_skillRow >= 0) {
+        _controls.LB_ABILITY->setSelectedItemIndex(_skillRow);
+    }
     const int row = _controls.LB_ABILITY->selectedItemIndex();
     if (row >= 0) {
         showSkill(static_cast<SkillType>(stoi(_controls.LB_ABILITY->getItemAt(row).tag)));
@@ -297,46 +340,15 @@ void AbilitiesMenu::showSkill(SkillType skill) {
     describe(maybeSkillInfo->second.name, maybeSkillInfo->second.description);
 }
 
-// The feats view chains the feats the character holds, each chain from its
-// first feat; TSL leaves out two feats no character chooses.
+// The feats view charts the feats the character holds, each chain from its
+// first feat; TSL leaves out the feats no character chooses. A feat leads to
+// the next of its chain beside it.
 void AbilitiesMenu::showFeatsView(const Creature &character) {
-    const auto &attributes = character.attributes();
-    std::vector<FeatDisplayEntry> entries;
-    for (auto &entry : _services.game.feats.getLevelUpDisplayEntries(attributes, *attributes.classLevels().back().first)) {
-        if (!attributes.hasFeat(entry.type)) {
-            continue;
-        }
-        if (_game.isTSL() && (entry.type == FeatType::ComplexUnarmedAnims || entry.type == FeatType::MineImmunity)) {
-            continue;
-        }
-        entries.push_back(entry);
-    }
-    auto positions = getFeatIconPositions(entries);
-
-    _chain->clearItems();
-    _chain->clearLinks();
-    _chain->setColumnCount(kIconSelectionColumnCount);
-    for (const auto &entry : entries) {
-        IconChain::Item item;
-        item.tag = std::to_string(static_cast<int>(entry.type));
-        item.column = positions.at(entry.type).x;
-        item.row = positions.at(entry.type).y;
-        item.iconTexture = _services.game.feats.get(entry.type)->icon;
-        item.state = IconChain::State::Owned;
-        _chain->addItem(std::move(item));
-    }
-    // A feat leads to the next of its chain beside it.
-    for (size_t i = 1; i < entries.size(); ++i) {
-        const auto &source = entries[i - 1];
-        const auto &target = entries[i];
-        const auto &from = positions.at(source.type);
-        const auto &to = positions.at(target.type);
-        if (from.y == to.y && to.x == from.x + 1) {
-            _chain->addLink({std::to_string(static_cast<int>(source.type)), std::to_string(static_cast<int>(target.type))});
-        }
-    }
-    if (!entries.empty()) {
-        _chain->focusItem(std::to_string(static_cast<int>(entries.front().type)));
+    auto chart = _services.game.feats.getOwnedFeatChart(character.attributes(), character.effectFeats());
+    addFeatChartItems(*_chain, chart, _services.game.feats);
+    addFeatChartLinks(*_chain, chart, [](FeatType) { return true; });
+    if (!chart.empty()) {
+        focusChart(_featFocus, chartTag(static_cast<int>(chart.front()[0])));
     }
 }
 
@@ -350,40 +362,32 @@ void AbilitiesMenu::showPowersView(const Creature &character) {
     _controls.LBL_BONUSVAL->setTextMessage("");
     _controls.LBL_TOTALVAL->setTextMessage("");
 
+    // In TSL a player-made character sees each power it has yet to learn
+    // of those kept secret as a row of its own, under the secret icon, as an
+    // unknown power.
     const auto &attributes = character.attributes();
-    std::vector<SpellDisplayEntry> entries;
-    for (auto &entry : _services.game.spells.getLevelUpDisplayEntries(attributes, *attributes.classLevels().back().first, {}, true)) {
-        if (entry.visible && entry.known) {
-            entries.push_back(std::move(entry));
-        }
+    const bool secretPowers = _game.isTSL() && character.isPlayerCreated();
+    auto chart = _services.game.spells.getKnownPowerChart(
+        [&attributes](const Spell &power) { return attributes.hasSpell(power.type); }, secretPowers);
+    std::shared_ptr<Texture> secretIcon;
+    if (secretPowers) {
+        secretIcon = _services.resource.textures.get(kSecretPowerIcon, TextureUsage::GUI);
     }
-    auto positions = getPowerIconPositions(entries);
-
-    _chain->clearItems();
-    _chain->clearLinks();
-    _chain->setColumnCount(kIconSelectionColumnCount);
-    for (const auto &entry : entries) {
-        IconChain::Item item;
-        item.tag = std::to_string(static_cast<int>(entry.type));
-        item.column = positions.at(entry.type).x;
-        item.row = positions.at(entry.type).y;
-        item.iconTexture = entry.icon;
-        item.state = IconChain::State::Owned;
-        _chain->addItem(std::move(item));
-    }
+    addPowerChartItems(*_chain, chart, _services.game.spells, secretIcon);
     // A power leads to the one beside it that it opens.
-    for (const auto &entry : entries) {
-        if (!entry.displayParent || positions.count(*entry.displayParent) == 0) {
-            continue;
-        }
-        const auto &from = positions.at(*entry.displayParent);
-        const auto &to = positions.at(entry.type);
-        if (from.y == to.y && to.x == from.x + 1) {
-            _chain->addLink({std::to_string(static_cast<int>(*entry.displayParent)), std::to_string(static_cast<int>(entry.type))});
-        }
+    addPowerChartLinks(*_chain, chart, [](SpellType) { return true; });
+    if (!chart.empty()) {
+        focusChart(_powerFocus, chartTag(static_cast<int>(*chart.front().slots[0])));
     }
-    if (!entries.empty()) {
-        _chain->focusItem(std::to_string(static_cast<int>(entries.front().type)));
+}
+
+// The chart goes back to the entry focused last, or else to its top-left.
+void AbilitiesMenu::focusChart(const std::string &last, const std::string &topLeft) {
+    if (!last.empty()) {
+        _chain->focusItem(last);
+    }
+    if (!_chain->focusedItem()) {
+        _chain->focusItem(topLeft);
     }
 }
 
@@ -393,13 +397,15 @@ void AbilitiesMenu::showFeat(FeatType type) {
 }
 
 // A power's cost is its base cost adjusted by the character's alignment and,
-// in TSL, its Charisma, the room's Force rating and its form. KotOR names the
-// side of the Force that adjusts it.
+// in TSL, its Charisma, the room's Force rating and its form. KotOR rounds the
+// adjusted cost to the nearest point and names the side of the Force that
+// adjusts it. In TSL a secret power the character has
+// yet to learn is shown as an unknown power, its costs hidden.
 void AbilitiesMenu::showPower(SpellType type) {
     auto spell = _services.game.spells.get(type);
     auto leader = _game.party().getLeader();
     const int base = spell->forcePointCost;
-    const int cost = leader->adjustedSpellForcePointCost(*spell, true);
+    const int cost = leader->shownSpellForcePointCost(*spell);
     const int adjustment = cost - base;
 
     auto &strings = _services.resource.strings;
@@ -416,6 +422,13 @@ void AbilitiesMenu::showPower(SpellType type) {
     _controls.LBL_RANKVAL->setTextMessage(std::to_string(base));
     showChange(adjustment > 0 ? "+" + std::to_string(adjustment) : std::to_string(adjustment), -adjustment);
     _controls.LBL_TOTALVAL->setTextMessage(std::to_string(cost));
+    if (_game.isTSL() && ISpells::isSecretPower(type) && !leader->attributes().hasSpell(type)) {
+        _controls.LBL_RANKVAL->setTextMessage(kHiddenValue);
+        showChange(kHiddenValue, 0);
+        _controls.LBL_TOTALVAL->setTextMessage(kHiddenValue);
+        describe(strings.getText(kStrRefUnknownPower), strings.getText(kStrRefUnknownPowerDescription));
+        return;
+    }
     describe(spell->name, spell->description);
 }
 
@@ -431,19 +444,43 @@ void AbilitiesMenu::describe(const std::string &name, const std::string &descrip
 // A change for the better shows in green (orange in TSL), one for the worse
 // in red, and none in the plain value colour.
 void AbilitiesMenu::showChange(const std::string &text, int better) {
-    const bool tsl = isTSL();
-    glm::vec3 color = tsl ? kTSLColorNewText : kK1ColorBlue;
-    if (better > 0) {
-        color = tsl ? kTSLColorBonus : kK1ColorGreen;
-    } else if (better < 0) {
-        color = kTSLColorRed;
-    }
     _controls.LBL_BONUSVAL->setTextMessage(text);
-    _controls.LBL_BONUSVAL->setTextColor(color);
+    _controls.LBL_BONUSVAL->setTextColor(bonusPenaltyColor(isTSL(), better));
+}
+
+// A press or a double click on the skill list makes no sound of its own;
+// the selection sounds as it moves.
+void AbilitiesMenu::onClick(const std::string &control) {
+    if (control == _controls.LB_ABILITY->tag()) {
+        return;
+    }
+    GameGUI::onClick(control);
+}
+
+// The skill a row of the list comes to, by the keys or a press, is shown.
+void AbilitiesMenu::onEntered(const std::string &control) {
+    GameGUI::onEntered(control);
+    if (_view != View::Skills || control != _controls.LB_ABILITY->tag()) {
+        return;
+    }
+    const int row = _controls.LB_ABILITY->selectedItemIndex();
+    if (row >= 0) {
+        showSkill(static_cast<SkillType>(stoi(_controls.LB_ABILITY->getItemAt(row).tag)));
+    }
+}
+
+bool AbilitiesMenu::handle(const input::Event &event) {
+    if (isPartyKey(event)) {
+        if (changeMenuCharacterOnPartyKey()) {
+            refreshControls();
+        }
+        return true;
+    }
+    return GameGUI::handle(event);
 }
 
 void AbilitiesMenu::changeCharacter(int member) {
-    if (_game.party().selectStandingMember(member)) {
+    if (changeMenuCharacterByPortrait(member)) {
         refreshControls();
     }
 }

@@ -55,7 +55,16 @@ struct GraphicsOptions {
      * bars.
      */
     bool stretch {false};
+    /**
+     * Show the game's cursor as the system's own cursor, which the system
+     * moves with the mouse however long a frame takes; off, as by default,
+     * the game draws it at the end of each frame. A pointer larger than 256
+     * pixels a side is drawn by the game either way.
+     */
+    bool systemCursor {false};
     bool vsync {true};
+    /** Ask for a debug context and log what the driver reports through KHR_debug. */
+    bool debugOutput {false};
     bool grass {true};
     /**
      * Draw the shadow of the selected shadow light, or none at all.
@@ -179,6 +188,12 @@ struct GraphicsOptions {
     float guiDialogTextScale {0.6f};
     float guiBorderScale {1.0f};
     float guiListScale {0.5f};
+    /**
+     * The pointer's size: at 1 it is its image's size on an 800x600 screen,
+     * growing with the screen and the GUI scale as the HUD does; by default
+     * half that. Above zero and at most 8.
+     */
+    float cursorScale {0.5f};
 };
 
 } // namespace graphics

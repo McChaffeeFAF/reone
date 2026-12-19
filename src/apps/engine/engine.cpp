@@ -34,6 +34,8 @@
 #include "reone/resource/presentationresources.h"
 #include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
+#include "reone/system/framerate.h"
+#include "reone/system/profilezone.h"
 #include "reone/system/stream/fileoutput.h"
 #include "reone/system/stringutil.h"
 #include "reone/system/unicodeutil.h"
@@ -60,12 +62,19 @@ namespace reone {
 
 static const std::string kMainThreadName {"main"};
 
+/**
+ * How far, in the window's units, the pointer may move between the clicks
+ * of a double click: a few pixels, as on the desktop. SDL's own reach is
+ * meant for touch screens and spans neighbouring rows and icons.
+ */
+static constexpr char kDoubleClickRadius[] = "2";
+
 static constexpr int kProfilerInputTimeIndex = 0;
 static constexpr int kProfilerUpdateTimeIndex = 1;
 static constexpr int kProfilerRenderGraphicsTimeIndex = 2;
 static constexpr int kProfilerRenderAudioTimeIndex = 3;
 
-static void imguiInit() {
+static void imguiInit(bool systemCursor) {
     // Setup Dear ImGui context
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -73,6 +82,11 @@ static void imguiInit() {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard; // Enable Keyboard Controls
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;  // Enable Gamepad Controls
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    // With the game's cursor shown as the system's, the engine alone shows,
+    // hides and picks the system cursor.
+    if (systemCursor) {
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+    }
     ImGui::GetStyle().FontScaleMain = 1.5f;
 }
 
@@ -115,6 +129,7 @@ void Engine::init() {
     }
     // Closing the window asks the game before anything quits.
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_RADIUS, kDoubleClickRadius);
 
     // Gamepads are optional: a machine without them (or without the means to look) plays on.
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
@@ -128,7 +143,7 @@ void Engine::init() {
     _window = std::make_unique<Window>(_options.graphics);
     _window->init();
 
-    imguiInit();
+    imguiInit(_options.graphics.systemCursor);
     imguiInitWindow(*_window);
 
     _optionsView = _options.toView();
@@ -138,7 +153,7 @@ void Engine::init() {
     _clock = std::make_unique<Clock>();
     _clock->init();
 
-    _systemModule = std::make_unique<SystemModule>(*_clock);
+    _systemModule = std::make_unique<SystemModule>(*_clock, _options.workers);
     _graphicsModule = std::make_unique<GraphicsModule>(_options.graphics);
     _audioModule = std::make_unique<AudioModule>(_options.audio);
     _movieModule = std::make_unique<MovieModule>();
@@ -152,7 +167,8 @@ void Engine::init() {
         _options.audio,
         *_graphicsModule,
         *_audioModule,
-        std::move(roots));
+        std::move(roots),
+        _systemModule.get());
     configureHudPresentation(gameId);
     configureK2Merge(gameId);
     // The co-op install fingerprint reads the whole install the first time
@@ -183,6 +199,7 @@ void Engine::init() {
         *_sceneModule,
         *_scriptModule);
     _systemModule->init();
+    debug(LogChannel::Global, "Background workers: %d", _systemModule->services().jobs.stats().workers);
     _graphicsModule->init();
     _audioModule->init();
     _movieModule->init();
@@ -234,6 +251,7 @@ void Engine::init() {
         *_services,
         *_console,
         _pointer);
+    _game->setLoadFramePump([this]() { return showLoadFrame(); });
     _game->init();
     if (_installFingerprinter) {
         _game->setInstallFingerprinter(_installFingerprinter);
@@ -336,13 +354,46 @@ void Engine::configureK2Merge(resource::GameID gameId) {
     _resourceModule->setK2DataPath(k2Path);
 }
 
+// A frame while the game is in the middle of a load. The game's world is not
+// updated and nothing typed or clicked reaches it: what arrives waits in the
+// queue for the frame after the load, as it always has.
+bool Engine::showLoadFrame() {
+    bool quit = false;
+    _inLoadFrame = true;
+    processEvents(quit);
+    _inLoadFrame = false;
+    if (quit) {
+        _quitDuringLoad = true;
+        return false;
+    }
+    _services->graphics.context.clearColorDepth();
+    _game->renderLoadFrame();
+    // The loading screen shows no pointer, as the system's cursor either. The
+    // frame after the load shows it again.
+    if (_options.graphics.systemCursor) {
+        showCursor(false);
+    }
+    _window->swapNow();
+    R_PROFILE_FRAME_MARK();
+    _services->audio.mixer.render();
+    return true;
+}
+
 void Engine::deinit() {
+    // Before anything a background job may be using goes.
+    if (_systemModule) {
+        _systemModule->stopJobs();
+    }
     _channel.reset();
     _console.reset();
     _profiler.reset();
     _game.reset();
     _installFingerprinter.reset(); // stops a scan still running
     _pointer.reset();
+    for (auto &cursor : _overlayCursors) {
+        SDL_DestroyCursor(cursor.second);
+    }
+    _overlayCursors.clear();
     _services.reset();
 
     _gameModule.reset();
@@ -374,15 +425,24 @@ int Engine::run() {
     using PaceClock = std::chrono::steady_clock;
     auto paceDeadline = PaceClock::now();
 
+    // Startup is a frame of its own.
+    R_PROFILE_FRAME_MARK();
     bool quit = false;
     while (!quit) {
         frameperf::beginFrame(_frame + 1);
+        // Debug and trace lines wait in the log's buffer; flushing each frame
+        // means a crash loses at most the ones from the frame it happens in.
+        Logger::instance.flush();
         {
             frameperf::Scope inputScope(frameperf::Phase::Input);
             processEvents(quit);
         }
-        if (quit) {
+        if (quit || _quitDuringLoad) {
             break;
+        }
+        if (_exitQueryAfterLoad && !_game->isTransitionPending()) {
+            _exitQueryAfterLoad = false;
+            _game->queryExit();
         }
         bool focused = _window->isInFocus();
         bool serving = _options.dedicated.enabled || (_game->coop() && _game->coop()->runsUnfocused());
@@ -392,7 +452,9 @@ int Engine::run() {
         if (!_options.graphics.headless) {
             _services->audio.mixer.setFocusLost(sleeps);
         }
-        if (sleeps) {
+        // A transition under way goes on to its end, as a load asked for at
+        // once does, and holds the world meanwhile (upstream).
+        if (sleeps && !_game->isTransitionPending()) {
             std::this_thread::sleep_for(std::chrono::milliseconds {100});
             if (_channel && !_pendingReply && !_captureRequest && _scriptPauseFrames <= 0 && !_game->hasCommandBlocker()) {
                 // The harness can still ask and give focus back ("focus
@@ -413,11 +475,16 @@ int Engine::run() {
             // guests; it only draws less (about 30 frames a second).
             std::this_thread::sleep_for(std::chrono::milliseconds {25});
         }
+        // Ours measures the frame before the command file, the harness and the
+        // dedicated host run (they take its time); a load one of them or this
+        // frame's input starts is rebased on the next frame.
         uint64_t ticks = clock.micros();
-        if (_game->consumeTimingDiscontinuity()) {
-            // A synchronous load blocked somewhere in the last frame. Rebase
-            // onto now so that interval is not charged to the world as elapsed
-            // gameplay time: this frame opens a new epoch and starts at zero.
+        const bool discontinuity = _game->consumeTimingDiscontinuity();
+        if (discontinuity) {
+            // A synchronous load or save blocked somewhere in the last frame.
+            // Rebase onto now so that interval is not charged to the world as
+            // elapsed gameplay time: this frame opens a new epoch and starts
+            // at zero.
             _ticks = ticks;
             frameperf::markLastFrameLoad();
         }
@@ -428,7 +495,9 @@ int Engine::run() {
             // A stall is not charged to the world as more than a quarter second.
             frameTime = std::min(frameTime, 0.25f);
         } else if (_options.graphics.headless) {
-            frameTime = _options.headlessFrameTime;
+            // A headless frame lasts a fixed tick, except the one that opens a
+            // new epoch, which starts at zero there too (upstream).
+            frameTime = discontinuity ? 0.0f : _options.headlessFrameTime;
         }
         ++_frame;
         _engineTime += frameTime;
@@ -444,7 +513,13 @@ int Engine::run() {
         }
         _profiler->measure(kMainThreadName, kProfilerInputTimeIndex, [this, &quit]() {
             frameperf::Scope inputScope(frameperf::Phase::Input);
-            while (!_events.empty()) {
+            R_PROFILE_ZONE("input");
+            // A handler can start a load. Once the application has quit
+            // during one, what is left in the queue reaches nothing: the game
+            // it was meant for has been given up.
+            // What is typed or clicked while a transition waits for its
+            // destination waits too, as it does through a load's frames.
+            while (!_events.empty() && !_quitDuringLoad && !_game->isTransitionPending()) {
                 auto event = _events.front();
                 _events.pop();
                 if (_profiler->handle(event)) {
@@ -462,10 +537,11 @@ int Engine::run() {
                 }
             }
         });
-        if (quit) {
+        if (quit || _quitDuringLoad) {
             break;
         }
         _profiler->measure(kMainThreadName, kProfilerUpdateTimeIndex, [this, &frameTime]() {
+            R_PROFILE_ZONE("update");
             if (!_options.dedicated.enabled) {
                 imguiNewFrame();
             }
@@ -479,6 +555,18 @@ int Engine::run() {
                     _captureRequest = CaptureRequest {std::filesystem::path(*capture), 1, 0};
                 }
             }
+            // The pointer shown as the system's cursor is made for the
+            // window's units per screen unit and its pixel density, and
+            // leaves the system cursor to the developer overlay while the
+            // overlay holds the mouse. The system cursor is shown once the
+            // frame has decided what it shows (upstream; updateSystemCursor).
+            const glm::ivec2 windowSize = _window->size();
+            const glm::ivec2 pixelSize = _window->pixelSize();
+            _pointer->setWindowScale(
+                windowUnitsPerScreenUnit(screenAreaInWindow()),
+                windowSize.x > 0 && pixelSize.x > 0 ? pixelSize.x / static_cast<float>(windowSize.x) : 1.0f);
+            _overlayHoldsMouse = _options.graphics.systemCursor && ImGui::GetIO().WantCaptureMouse;
+            _pointer->setOverlayHoldsMouse(_overlayHoldsMouse);
             syncPointer(false);
             // The cursor is moved once the mouse is free to go there (upstream).
             // Only while the window has focus: a headless or background engine
@@ -503,24 +591,45 @@ int Engine::run() {
         }
         _profiler->measure(kMainThreadName, kProfilerRenderGraphicsTimeIndex, [this, &quit]() {
             frameperf::Scope renderScope(frameperf::Phase::Render);
-            _services->graphics.statistic.resetDrawCalls();
+            R_PROFILE_ZONE("graphics");
+            _services->graphics.statistic.reset();
             if (_options.graphics.pbr) {
                 _services->graphics.pbrTextures.refresh();
             }
             _services->graphics.context.clearColorDepth();
             graphics::gputimer::begin("frame");
+            // Asked before the frame is drawn: a picture that cannot be drawn
+            // ends the transition.
+            const bool transitionFrame = _game->isTransitionPending();
             _game->render();
             _profiler->render();
             _console->render();
             imguiRender();
-            captureIfRequested(quit);
+            R_PROFILE_PLOT("draw calls", _services->graphics.statistic.numDrawCalls());
+            R_PROFILE_PLOT("particles", _services->graphics.statistic.numParticles());
+            if (_options.graphics.systemCursor && _focus.focused()) {
+                // A frame that waits for a load shows no pointer, as the
+                // load's own frames show none.
+                if (_game->isTransitionPending()) {
+                    showCursor(false);
+                } else {
+                    updateSystemCursor();
+                }
+            }
+            // A capture waits for the first frame after the transition.
+            if (!transitionFrame) {
+                captureIfRequested(quit);
+            }
             graphics::gputimer::end("frame");
             graphics::gputimer::endFrame();
             frameperf::Scope swapScope(frameperf::Phase::Swap);
             _window->swap();
+            _game->framePresented();
         });
+        R_PROFILE_FRAME_MARK();
         _profiler->measure(kMainThreadName, kProfilerRenderAudioTimeIndex, [this]() {
             frameperf::Scope audioScope(frameperf::Phase::Audio);
+            R_PROFILE_ZONE("audio");
             _services->audio.mixer.render();
         });
         frameperf::endFrame();
@@ -748,6 +857,12 @@ void Engine::processScriptedCommands(bool &quit) {
         quit = true;
         return;
     }
+    // A command file waits for a transition as what is typed does, and a
+    // pause does not count the frames it holds: how many there are depends on
+    // how long the destination takes.
+    if (_game->isTransitionPending()) {
+        return;
+    }
     if (_captureRequest) {
         return;
     }
@@ -942,22 +1057,31 @@ void Engine::processEvents(bool &quit) {
             continue;
         }
         if (sdlEvent.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && _window->isAssociatedWith(sdlEvent)) {
-            _game->queryExit();
+            // Asked once the load is done: the question needs a game to pause.
+            if (_inLoadFrame || _game->isTransitionPending()) {
+                _exitQueryAfterLoad = true;
+            } else {
+                _game->queryExit();
+            }
             continue;
         }
-        if (imguiHandle(sdlEvent)) {
+        // The window's own events reach it whatever the developer overlay
+        // holds; any other event the overlay takes goes no further.
+        const bool windowEvent = sdlEvent.type >= SDL_EVENT_WINDOW_FIRST && sdlEvent.type <= SDL_EVENT_WINDOW_LAST;
+        if (imguiHandle(sdlEvent) && !windowEvent) {
             continue;
         }
         if (!_window->isAssociatedWith(sdlEvent)) {
-            imguiHandle(sdlEvent);
             continue;
         }
-        // While the window is out of focus the world waits. None of that time
-        // is charged to it: the frame clock and the world clock start again
-        // from the moment the window is back.
-        if (sdlEvent.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+        // While the window is out of focus the world waits, as it does while
+        // the window is dragged or resized on a system that holds the event
+        // loop until it is let go; such a drag leaves the window moved or
+        // resized. None of that time is charged to the world: the frame clock
+        // starts again from the moment the window is back.
+        if (sdlEvent.type == SDL_EVENT_WINDOW_FOCUS_GAINED || sdlEvent.type == SDL_EVENT_WINDOW_MOVED ||
+            sdlEvent.type == SDL_EVENT_WINDOW_RESIZED) {
             _ticks = _services->system.clock.micros();
-            _game->holdWorldClock();
         }
         // Moving to a display of another density, or in or out of
         // fullscreen, changes the window's pixels.
@@ -1062,6 +1186,58 @@ std::string Engine::focusReport() const {
     return json.str();
 }
 
+// The system cursor that stands for the developer overlay's cursor.
+static SDL_SystemCursor overlaySystemCursor(ImGuiMouseCursor cursor) {
+    switch (cursor) {
+    case ImGuiMouseCursor_TextInput:
+        return SDL_SYSTEM_CURSOR_TEXT;
+    case ImGuiMouseCursor_ResizeAll:
+        return SDL_SYSTEM_CURSOR_MOVE;
+    case ImGuiMouseCursor_ResizeNS:
+        return SDL_SYSTEM_CURSOR_NS_RESIZE;
+    case ImGuiMouseCursor_ResizeEW:
+        return SDL_SYSTEM_CURSOR_EW_RESIZE;
+    case ImGuiMouseCursor_ResizeNESW:
+        return SDL_SYSTEM_CURSOR_NESW_RESIZE;
+    case ImGuiMouseCursor_ResizeNWSE:
+        return SDL_SYSTEM_CURSOR_NWSE_RESIZE;
+    case ImGuiMouseCursor_Hand:
+        return SDL_SYSTEM_CURSOR_POINTER;
+    case ImGuiMouseCursor_Wait:
+        return SDL_SYSTEM_CURSOR_WAIT;
+    case ImGuiMouseCursor_Progress:
+        return SDL_SYSTEM_CURSOR_PROGRESS;
+    case ImGuiMouseCursor_NotAllowed:
+        return SDL_SYSTEM_CURSOR_NOT_ALLOWED;
+    default:
+        return SDL_SYSTEM_CURSOR_DEFAULT;
+    }
+}
+
+// With the game's cursor shown as the system's, the system cursor shows the
+// pointer, the system's default image for a pointer of no type, or, while
+// the developer overlay holds the mouse, the overlay's cursor; else it is
+// hidden.
+void Engine::updateSystemCursor() {
+    if (!_overlayHoldsMouse) {
+        showCursor(_game->cursorType() == CursorType::None || _pointer->showsSystemCursor());
+        return;
+    }
+    const ImGuiMouseCursor wanted = ImGui::GetMouseCursor();
+    if (wanted == ImGuiMouseCursor_None) {
+        showCursor(false);
+        return;
+    }
+    auto &cursor = _overlayCursors[wanted];
+    if (!cursor) {
+        cursor = SDL_CreateSystemCursor(overlaySystemCursor(wanted));
+    }
+    if (cursor && SDL_GetCursor() != cursor) {
+        SDL_SetCursor(cursor);
+    }
+    showCursor(true);
+}
+
 void Engine::showCursor(bool show) {
     if (_showCursor == show) {
         return;
@@ -1132,10 +1308,20 @@ glm::ivec2 Engine::screenFromWindow(float x, float y) const {
 // The middle of the screen's unit at x, y, in the window's coordinates.
 glm::vec2 Engine::windowFromScreen(int x, int y) const {
     const glm::vec4 area = screenAreaInWindow();
+    const glm::vec2 scale = windowUnitsPerScreenUnit(area);
     const auto &graphics = _options.graphics;
     return {
-        area.x + (graphics.width > 0 ? (x + 0.5f) * area.z / graphics.width : static_cast<float>(x)),
-        area.y + (graphics.height > 0 ? (y + 0.5f) * area.w / graphics.height : static_cast<float>(y))};
+        area.x + (graphics.width > 0 ? (x + 0.5f) * scale.x : static_cast<float>(x)),
+        area.y + (graphics.height > 0 ? (y + 0.5f) * scale.y : static_cast<float>(y))};
+}
+
+// The window's units across one of the screen's, across and down, where the
+// screen lies at \p area in the window; one where the screen has no size.
+glm::vec2 Engine::windowUnitsPerScreenUnit(const glm::vec4 &area) const {
+    const auto &graphics = _options.graphics;
+    return {
+        graphics.width > 0 ? area.z / graphics.width : 1.0f,
+        graphics.height > 0 ? area.w / graphics.height : 1.0f};
 }
 
 // The screen's place in the window's coordinates, from the window's top
@@ -1158,6 +1344,12 @@ glm::vec4 Engine::screenAreaInWindow() const {
 bool Engine::isOverScreen(float x, float y) const {
     const glm::vec4 area = screenAreaInWindow();
     return x >= area.x && x < area.x + area.z && y >= area.y && y < area.y + area.w;
+}
+
+// SDL counts every click of a quick run. Of those, every second click is a
+// double click, and the one after it starts the next pair: 1, 2, 1, 2...
+static uint8_t pairedClicks(uint8_t clicks) {
+    return 2 - clicks % 2;
 }
 
 std::optional<input::Event> Engine::eventFromSDLEvent(const SDL_Event &sdlEvent) const {
@@ -1188,7 +1380,7 @@ std::optional<input::Event> Engine::eventFromSDLEvent(const SDL_Event &sdlEvent)
         return input::Event::newMouseButtonDown(input::MouseButtonEvent {
             static_cast<input::MouseButton>(sdlEvent.button.button),
             sdlEvent.button.down,
-            sdlEvent.button.clicks,
+            pairedClicks(sdlEvent.button.clicks),
             position.x,
             position.y});
     }
@@ -1197,7 +1389,7 @@ std::optional<input::Event> Engine::eventFromSDLEvent(const SDL_Event &sdlEvent)
         return input::Event::newMouseButtonUp(input::MouseButtonEvent {
             static_cast<input::MouseButton>(sdlEvent.button.button),
             sdlEvent.button.down,
-            sdlEvent.button.clicks,
+            pairedClicks(sdlEvent.button.clicks),
             position.x,
             position.y});
     }

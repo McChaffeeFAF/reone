@@ -46,7 +46,8 @@ option(REONE_BENCH "build the simulation benchmarks (bench/, opt-in)" OFF)
 option(REONE_FUZZ "build libFuzzer targets for the file-format readers (Clang only; see fuzz/)" OFF)
 option(REONE_PCH "use the shared precompiled header (src/pch.h); sccache cannot cache PCH compiles, so tools/dev/build.ps1 turns this off together with the cache" ON)
 option(REONE_COMPILER_CACHE "route compiles through sccache (REONE_SCCACHE or PATH) and use /Z7 debug info on MSVC" OFF)
-option(ENABLE_THROW_SITE_TRACES "log where fatal exceptions are thrown" ON)
+option(ENABLE_THROW_SITE_TRACES "log where caught and fatal exceptions are thrown" ON)
+option(ENABLE_TRACY "build with the Tracy profiler's client" OFF)
 
 # END Options
 
@@ -122,12 +123,30 @@ if(NOT MSVC)
     add_subdirectory(cmake/libbacktrace ${CMAKE_BINARY_DIR}/extern/libbacktrace) # backtrace static library
 endif()
 
+if(ENABLE_TRACY)
+    add_subdirectory(cmake/tracy ${CMAKE_BINARY_DIR}/extern/tracy) # tracy static library
+    # reone's libraries don't all link each other, and a file that misses
+    # Tracy's definitions drops its zones without an error. So every target
+    # added below links the client.
+    link_libraries(tracy)
+    # Tracy's sampling follows frame pointers to find who called a function.
+    if(NOT MSVC)
+        add_compile_options(-fno-omit-frame-pointer)
+    endif()
+endif()
+
 if(ENABLE_THROW_SITE_TRACES)
-    find_package(Boost QUIET OPTIONAL_COMPONENTS stacktrace_from_exception)
-    if(TARGET Boost::stacktrace_from_exception)
-        message(STATUS "Throw-site traces: on")
+    # Boost reads a recorded throw site back only in ELF binaries and MSVC
+    # builds. On macOS its library still records one at every throw.
+    if(APPLE OR (WIN32 AND NOT MSVC))
+        message(STATUS "Throw-site traces: off, Boost can't read them back on this platform")
     else()
-        message(STATUS "Throw-site traces: off, Boost doesn't provide them")
+        find_package(Boost QUIET OPTIONAL_COMPONENTS stacktrace_from_exception)
+        if(TARGET Boost::stacktrace_from_exception)
+            message(STATUS "Throw-site traces: on")
+        else()
+            message(STATUS "Throw-site traces: off, Boost doesn't provide them")
+        endif()
     endif()
 endif()
 
@@ -222,11 +241,40 @@ if(REONE_FUZZ)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
+# Windows releases are RelWithDebInfo builds, so with MSVC that config inlines
+# as much as Release does and links the way a release ships: unreferenced
+# functions dropped, identical ones folded, and no incremental padding.
+if(MSVC)
+    foreach(lang C CXX)
+        string(REPLACE "/Ob1" "/Ob2" CMAKE_${lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
+    endforeach()
+    string(REGEX REPLACE "/INCREMENTAL( |$)" "/INCREMENTAL:NO\\1"
+           CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO "${CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO}")
+    add_link_options("$<$<CONFIG:RelWithDebInfo>:/OPT:REF;/OPT:ICF>")
+endif()
+
 # Clang stamps a precompiled header with the mtimes of the headers it includes,
 # so without this a fresh checkout or a branch switch misses ccache everywhere.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>")
 endif()
+
+# Clang and MSVC refuse a precompiled header that another version of them made,
+# GCC skips it and compiles without, and nothing tells the build that the
+# headers depend on the compiler. So pch.h includes a header holding the
+# compiler's version, which every build rewrites when the version has changed,
+# rebuilding the precompiled headers. Configure writes it first, so it exists
+# before any build.
+set(COMPILER_VERSION_HEADER ${CMAKE_BINARY_DIR}/generated/compilerversion.h)
+set(COMPILER_VERSION_COMMAND
+    ${CMAKE_COMMAND}
+    -DCOMPILER=${CMAKE_CXX_COMPILER}
+    -DCOMPILER_ID=${CMAKE_CXX_COMPILER_ID}
+    -DOUTPUT=${COMPILER_VERSION_HEADER}
+    -P ${CMAKE_SOURCE_DIR}/cmake/CompilerVersion.cmake)
+execute_process(COMMAND ${COMPILER_VERSION_COMMAND})
+add_custom_target(compiler_version COMMAND ${COMPILER_VERSION_COMMAND} BYPRODUCTS ${COMPILER_VERSION_HEADER} VERBATIM)
+include_directories(${CMAKE_BINARY_DIR}/generated)
 
 # END Compile options
 
@@ -295,6 +343,22 @@ endif()
 if(REONE_BENCH)
     add_subdirectory(bench) # simulation benchmarks
 endif()
+# Ninja runs the version check because a precompiled header includes its output.
+# Make and Visual Studio have to be told, so every compiled target waits for it.
+function(depend_on_compiler_version directory)
+    get_property(targets DIRECTORY ${directory} PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_property(type TARGET ${target} PROPERTY TYPE)
+        if(type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|OBJECT_LIBRARY)$")
+            add_dependencies(${target} compiler_version)
+        endif()
+    endforeach()
+    get_property(subdirectories DIRECTORY ${directory} PROPERTY SUBDIRECTORIES)
+    foreach(subdirectory IN LISTS subdirectories)
+        depend_on_compiler_version(${subdirectory})
+    endforeach()
+endfunction()
+depend_on_compiler_version(${CMAKE_SOURCE_DIR})
 
 # END Applications
 

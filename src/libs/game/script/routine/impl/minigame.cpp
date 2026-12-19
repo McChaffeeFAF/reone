@@ -27,8 +27,10 @@
 #include "reone/game/script/routine/argutil.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/script/routines.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/provider/2das.h"
+#include "reone/scene/node/model.h"
 #include "reone/script/executioncontext.h"
-#include "reone/script/routine/exception/notimplemented.h"
 #include "reone/script/variable.h"
 
 #define R_VOID script::VariableType::Void
@@ -55,6 +57,18 @@ MinigameSession *mgSession(const RoutineContext &ctx) {
     return ctx.game.miniGame();
 }
 
+// The player's motion in the minigame that runs, the swoop race or the turret:
+// both are a MinigameSession in the fork.
+MinigamePlayerMotion *minigameMotion(const RoutineContext &ctx) {
+    auto session = mgSession(ctx);
+    return session ? &session->motion() : nullptr;
+}
+
+// The same, while the player is there.
+MinigamePlayerMotion *playerMotion(const RoutineContext &ctx) {
+    return minigameMotion(ctx);
+}
+
 uint32_t mgCallerId(const RoutineContext &ctx) {
     if (const Variable *caller = ctx.execution.findArg(ArgKind::Caller)) {
         return caller->objectId;
@@ -75,28 +89,33 @@ MinigameActor *mgActor(const std::vector<Variable> &args, int index, const Routi
     return session->actorByObjectId(id);
 }
 
-MinigameActor *mgCaller(const RoutineContext &ctx) {
-    auto session = mgSession(ctx);
-    return session ? session->actorByObjectId(mgCallerId(ctx)) : nullptr;
-}
-
 MinigameActor *mgFollower(MinigameActor *actor) {
     return (actor && actor->follower()) ? actor : nullptr;
 }
 
-MinigameGunBank *mgGunBank(MinigameActor *actor, int bank) {
-    if (!actor || bank < 0 || bank >= static_cast<int>(actor->gunBanks.size())) {
+// The gun bank a follower argument and the bank id after it name (upstream's
+// rule: by the bank's id, not its place in the list).
+MinigameGunBank *gunBankArg(const std::vector<Variable> &args, int index, const RoutineContext &ctx) {
+    auto bank = getInt(args, index + 1);
+    auto actor = mgActor(args, index, ctx);
+    return actor ? findMinigameGunBank(actor->gunBanks, bank) : nullptr;
+}
+
+// The same for a gun that aims, which is an enemy's; the player's do not aim.
+MinigameGunBank *aimingGunBankArg(const std::vector<Variable> &args, int index, const RoutineContext &ctx) {
+    auto actor = mgActor(args, index, ctx);
+    return actor && actor->kind != MinigameActorKind::Player ? gunBankArg(args, index, ctx) : nullptr;
+}
+
+// The settings of the engine (0) or death (1) sound that a follower argument and
+// the index after it name.
+MinigameSoundSettings *soundArg(const std::vector<Variable> &args, int index, const RoutineContext &ctx) {
+    auto sound = getInt(args, index + 1);
+    if (sound < 0 || sound > 1) {
         return nullptr;
     }
-    return &actor->gunBanks[bank];
-}
-
-Variable mgObject(const MinigameActor *actor) {
-    return Variable::ofObject(actor ? actor->objectId : kObjectInvalid);
-}
-
-int mgSoundSlot(int sound) {
-    return (sound >= 0 && sound < 2) ? sound : -1;
+    auto actor = mgFollower(mgActor(args, index, ctx));
+    return actor ? &actor->soundSettings[sound] : nullptr;
 }
 
 } // namespace
@@ -109,22 +128,22 @@ static Variable SWMG_SetLateralAccelerationPerSecond(const std::vector<Variable>
     // TSL scales the acceleration by the player's dexterity.
     if (ctx.game.isTSL()) {
         if (auto leader = ctx.game.party().getLeader()) {
-            int dexterity = leader->attributes().getAbilityModifier(Ability::Dexterity);
+            int dexterity = leader->getEffectiveAbilityModifier(Ability::Dexterity);
             fLAPS += fLAPS * static_cast<float>(dexterity) * 0.3f;
         }
     }
 
     // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setLateralAccel(fLAPS);
+    if (auto motion = minigameMotion(ctx)) {
+        motion->setLateralAcceleration(fLAPS);
     }
     return Variable::ofNull();
 }
 
 static Variable SWMG_GetLateralAccelerationPerSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofFloat(session ? session->lateralAccel() : 0.0f);
+    auto motion = minigameMotion(ctx);
+    return Variable::ofFloat(motion ? motion->lateralAcceleration() : 0.0f);
 }
 
 static Variable SWMG_SetSpeedBlurEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -141,6 +160,503 @@ static Variable SWMG_SetSpeedBlurEffect(const std::vector<Variable> &args, const
     }
     return Variable::ofNull();
 }
+
+static Variable SWMG_GetGunBankBulletModel(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofString(bank ? bank->spec.bullet.modelResRef : "");
+}
+
+static Variable SWMG_GetGunBankGunModel(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofString(bank ? bank->spec.gunModelResRef : "");
+}
+
+static Variable SWMG_GetGunBankDamage(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofInt(bank ? static_cast<int>(bank->spec.bullet.damage) : 0);
+}
+
+static Variable SWMG_GetGunBankTimeBetweenShots(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofFloat(bank ? bank->spec.bullet.rateOfFire : 0.0f);
+}
+
+static Variable SWMG_GetGunBankLifespan(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofFloat(bank ? bank->spec.bullet.lifespan : 0.0f);
+}
+
+static Variable SWMG_GetGunBankSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofFloat(bank ? bank->spec.bullet.speed : 0.0f);
+}
+
+static Variable SWMG_GetGunBankTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofInt(bank ? static_cast<int>(bank->spec.bullet.targetType) : 0);
+}
+
+static Variable SWMG_SetGunBankBulletModel(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+    auto sBulletModel = getString(args, 2);
+
+    // Execute
+    if (bank) {
+        bank->spec.bullet.modelResRef = sBulletModel;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetGunBankDamage(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+    auto nDamage = getInt(args, 2);
+
+    // Execute
+    if (bank) {
+        bank->spec.bullet.damage = static_cast<uint32_t>(nDamage);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetGunBankTimeBetweenShots(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+    auto fTBS = getFloat(args, 2);
+
+    // Execute
+    if (bank && fTBS >= 0.0f) {
+        bank->spec.bullet.rateOfFire = fTBS;
+        bank->timer.setRateOfFire(fTBS);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetGunBankLifespan(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+    auto fLifespan = getFloat(args, 2);
+
+    // Execute
+    if (bank && fLifespan > 0.0f) {
+        bank->spec.bullet.lifespan = fLifespan;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetGunBankSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+    auto fSpeed = getFloat(args, 2);
+
+    // Execute
+    if (bank && fSpeed >= 0.0f) {
+        bank->spec.bullet.speed = fSpeed;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetGunBankTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = gunBankArg(args, 0, ctx);
+    auto nTarget = getInt(args, 2);
+
+    // Execute
+    // A target type is made of the player's bit, 1, and the enemies', 2.
+    if (bank && (nTarget & ~3) == 0) {
+        bank->spec.bullet.targetType = static_cast<uint32_t>(nTarget);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_IsGunBankTargetting(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofInt(bank ? 1 : 0);
+}
+
+static Variable SWMG_GetPlayerOffset(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofVector(motion ? motion->offset() : glm::vec3(0.0f));
+}
+
+static Variable SWMG_GetPlayerSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofFloat(motion ? motion->speed() : 0.0f);
+}
+
+static Variable SWMG_GetPlayerMinSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofFloat(motion ? motion->minSpeed() : 0.0f);
+}
+
+static Variable SWMG_GetPlayerAccelerationPerSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofFloat(motion ? motion->acceleration() : 0.0f);
+}
+
+static Variable SWMG_GetPlayerTunnelPos(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofVector(motion ? motion->tunnelPositive() : glm::vec3(0.0f));
+}
+
+static Variable SWMG_SetPlayerOffset(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto vOffset = getVector(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setOffset(vOffset);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetPlayerSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto fSpeed = getFloat(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setSpeed(fSpeed);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetPlayerMinSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto fMinSpeed = getFloat(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setMinSpeed(fMinSpeed);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetPlayerAccelerationPerSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto fAPS = getFloat(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setAcceleration(fAPS);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetPlayerTunnelPos(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto vTunnel = getVector(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setTunnelPositive(vTunnel);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetPlayerTunnelNeg(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofVector(motion ? motion->tunnelNegative() : glm::vec3(0.0f));
+}
+
+static Variable SWMG_SetPlayerTunnelNeg(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto vTunnel = getVector(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setTunnelNegative(vTunnel);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetPlayerOrigin(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofVector(motion ? motion->origin() : glm::vec3(0.0f));
+}
+
+static Variable SWMG_SetPlayerOrigin(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto vOrigin = getVector(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setOrigin(vOrigin);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetGunBankHorizontalSpread(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofFloat(bank ? bank->spec.horizSpread : 0.0f);
+}
+
+static Variable SWMG_GetGunBankVerticalSpread(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofFloat(bank ? bank->spec.vertSpread : 0.0f);
+}
+
+static Variable SWMG_GetGunBankSensingRadius(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofFloat(bank ? bank->spec.sensingRadius : 0.0f);
+}
+
+static Variable SWMG_GetGunBankInaccuracy(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofFloat(bank ? bank->spec.inaccuracy : 0.0f);
+}
+
+// A spread is an angle either way in degrees, or -1 for none.
+static Variable SWMG_SetGunBankHorizontalSpread(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+    auto fSpread = getFloat(args, 2);
+
+    // Execute
+    if (bank && (fSpread >= 0.0f || fSpread == -1.0f)) {
+        bank->spec.horizSpread = fSpread;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetGunBankVerticalSpread(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+    auto fSpread = getFloat(args, 2);
+
+    // Execute
+    if (bank && (fSpread >= 0.0f || fSpread == -1.0f)) {
+        bank->spec.vertSpread = fSpread;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetGunBankSensingRadius(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+    auto fRadius = getFloat(args, 2);
+
+    // Execute
+    if (bank && fRadius >= 0.0f) {
+        bank->spec.sensingRadius = fRadius;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_SetGunBankInaccuracy(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto bank = aimingGunBankArg(args, 0, ctx);
+    auto fInaccuracy = getFloat(args, 2);
+
+    // Execute
+    if (bank && fInaccuracy >= 0.0f) {
+        bank->spec.inaccuracy = fInaccuracy;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetPlayerMaxSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofFloat(motion ? motion->maxSpeed() : 0.0f);
+}
+
+static Variable SWMG_SetPlayerMaxSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto fMaxSpeed = getFloat(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setMaxSpeed(fMaxSpeed);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetSoundFrequency(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto sound = soundArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofInt(sound ? sound->frequency : 0);
+}
+
+static Variable SWMG_SetSoundFrequency(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto sound = soundArg(args, 0, ctx);
+    auto nValue = getInt(args, 2);
+
+    // Execute
+    if (sound) {
+        sound->frequency = nValue;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetSoundFrequencyIsRandom(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto sound = soundArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofInt(sound ? sound->frequencyIsRandom : 0);
+}
+
+static Variable SWMG_SetSoundFrequencyIsRandom(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto sound = soundArg(args, 0, ctx);
+    auto nValue = getInt(args, 2);
+
+    // Execute
+    if (sound) {
+        sound->frequencyIsRandom = nValue;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetSoundVolume(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto sound = soundArg(args, 0, ctx);
+
+    // Execute
+    return Variable::ofInt(sound ? sound->volume : 0);
+}
+
+static Variable SWMG_SetSoundVolume(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto sound = soundArg(args, 0, ctx);
+    auto nValue = getInt(args, 2);
+
+    // Execute
+    if (sound) {
+        sound->volume = nValue;
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetPlayerTunnelInfinite(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    auto motion = playerMotion(ctx);
+    return Variable::ofVector(motion ? motion->tunnelInfinite() : glm::vec3(0.0f));
+}
+
+static Variable SWMG_SetPlayerTunnelInfinite(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto vInfinite = getVector(args, 0);
+
+    // Execute
+    if (auto motion = playerMotion(ctx)) {
+        motion->setTunnelInfinite(vInfinite);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_GetSwoopUpgrade(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto nSlot = getInt(args, 0);
+
+    // Execute
+    // The party keeps each slot's upgrade as a row of the upgrade table, which
+    // has its level. A slot the bike does not have is at level 0.
+    const auto &upgrades = ctx.game.party().persistedState().swoopUpgrades;
+    auto table = ctx.services.resource.twoDas.get("swoopupgrade");
+    if (!table || nSlot < 0 || nSlot >= static_cast<int>(upgrades.size())) {
+        return Variable::ofInt(0);
+    }
+    return Variable::ofInt(table->getInt(static_cast<int>(upgrades[nSlot]), "level"));
+}
+
+static Variable SWMG_SetFollowerPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Execute
+    // The position is not read: the player goes back to the start of its
+    // track, whatever it is.
+    if (auto session = mgSession(ctx)) {
+        session->returnToStart();
+    }
+    auto motion = playerMotion(ctx);
+    return Variable::ofVector(motion ? motion->offset() : glm::vec3(0.0f));
+}
+
+static Variable SWMG_SetJumpSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto fSpeed = getFloat(args, 0);
+
+    // Execute
+    if (auto motion = minigameMotion(ctx)) {
+        motion->setJumpSpeed(fSpeed);
+    }
+    return Variable::ofNull();
+}
+
+static Variable SWMG_PlayerApplyForce(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto vForce = getVector(args, 0);
+
+    // Execute
+    if (auto motion = minigameMotion(ctx)) {
+        motion->applyForce(vForce);
+    }
+    return Variable::ofNull();
+}
+
+// Fork: the swoop race and the turret both run on MinigameSession (the turret
+// is a view of it, as co-op needs one simulation to capture), so every SWMG_
+// routine has one body. Upstream's second set, for its standalone turret, and
+// the sessionOrTurret switch between them are not taken.
+namespace {
+
+MinigameActor *mgCaller(const RoutineContext &ctx) {
+    auto session = mgSession(ctx);
+    return session ? session->actorByObjectId(mgCallerId(ctx)) : nullptr;
+}
+
+Variable mgObject(const MinigameActor *actor) {
+    return Variable::ofObject(actor ? actor->objectId : kObjectInvalid);
+}
+
+} // namespace
 
 static Variable SWMG_GetLastEvent(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
@@ -483,7 +999,7 @@ static Variable SWMG_SetNumLoops(const std::vector<Variable> &args, const Routin
 
     // Execute
     if (oFollower) {
-        oFollower->numLoops = nNumLoops;
+        oFollower->setNumLoops(nNumLoops);
     }
     return Variable::ofNull();
 }
@@ -505,145 +1021,17 @@ static Variable SWMG_GetGunBankCount(const std::vector<Variable> &args, const Ro
     auto oFollower = mgFollower(mgActor(args, 0, ctx));
 
     // Execute
-    return Variable::ofInt(oFollower ? static_cast<int>(oFollower->gunBanks.size()) : 0);
-}
-
-static Variable SWMG_GetGunBankBulletModel(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofString(bank ? bank->spec.bullet.modelResRef : std::string());
-}
-
-static Variable SWMG_GetGunBankGunModel(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofString(bank ? bank->spec.gunModelResRef : std::string());
-}
-
-static Variable SWMG_GetGunBankDamage(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofInt(bank ? static_cast<int>(bank->spec.bullet.damage) : 0);
-}
-
-static Variable SWMG_GetGunBankTimeBetweenShots(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofFloat(bank ? bank->spec.bullet.rateOfFire : 0.0f);
-}
-
-static Variable SWMG_GetGunBankLifespan(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofFloat(bank ? bank->spec.bullet.lifespan : 0.0f);
-}
-
-static Variable SWMG_GetGunBankSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofFloat(bank ? bank->spec.bullet.speed : 0.0f);
-}
-
-static Variable SWMG_GetGunBankTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofInt(bank ? static_cast<int>(bank->spec.bullet.targetType) : 0);
-}
-
-static Variable SWMG_SetGunBankBulletModel(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto sBulletModel = getString(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.bullet.modelResRef = sBulletModel;
-    }
-    return Variable::ofNull();
+    return Variable::ofInt(oFollower ? countMinigameGunBanks(oFollower->gunBanks) : 0);
 }
 
 static Variable SWMG_SetGunBankGunModel(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
+    auto bank = gunBankArg(args, 0, ctx);
     auto sGunModel = getString(args, 2);
 
     // Execute
     if (bank) {
         bank->spec.gunModelResRef = sGunModel;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetGunBankDamage(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto nDamage = getInt(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.bullet.damage = static_cast<uint32_t>(glm::max(0, nDamage));
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetGunBankTimeBetweenShots(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto fTBS = getFloat(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.bullet.rateOfFire = fTBS;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetGunBankLifespan(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto fLifespan = getFloat(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.bullet.lifespan = fLifespan;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetGunBankSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto fSpeed = getFloat(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.bullet.speed = fSpeed;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetGunBankTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto nTarget = getInt(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.bullet.targetType = static_cast<uint32_t>(glm::max(0, nTarget));
     }
     return Variable::ofNull();
 }
@@ -654,61 +1042,11 @@ static Variable SWMG_GetLastBulletHitPart(const std::vector<Variable> &args, con
     return Variable::ofString(actor ? actor->lastBulletHitPart : std::string());
 }
 
-static Variable SWMG_IsGunBankTargetting(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFollower = mgFollower(mgActor(args, 0, ctx));
-    auto bank = mgGunBank(oFollower, getInt(args, 1));
-
-    // Execute: enemy banks aim at the player; player banks fire where aimed.
-    return Variable::ofInt((bank && oFollower->kind == MinigameActorKind::Enemy) ? 1 : 0);
-}
-
-static Variable SWMG_GetPlayerOffset(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofVector(session ? session->offset() : glm::vec3(0.0f));
-}
-
 static Variable SWMG_GetPlayerInvincibility(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
     auto session = mgSession(ctx);
     auto player = session ? session->player() : nullptr;
     return Variable::ofFloat(player ? player->invincePeriod : 0.0f);
-}
-
-static Variable SWMG_GetPlayerSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofFloat(session ? session->playerSpeed() : 0.0f);
-}
-
-static Variable SWMG_GetPlayerMinSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofFloat(session ? session->minSpeed() : 0.0f);
-}
-
-static Variable SWMG_GetPlayerAccelerationPerSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofFloat(session ? session->accelPerSecond() : 0.0f);
-}
-
-static Variable SWMG_GetPlayerTunnelPos(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofVector(session ? session->tunnelPos() : glm::vec3(0.0f));
-}
-
-static Variable SWMG_SetPlayerOffset(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto vOffset = getVector(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setPlayerOffset(vOffset);
-    }
-    return Variable::ofNull();
 }
 
 static Variable SWMG_SetPlayerInvincibility(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -720,164 +1058,6 @@ static Variable SWMG_SetPlayerInvincibility(const std::vector<Variable> &args, c
     auto player = session ? session->player() : nullptr;
     if (player && fInvincibility >= 0.0f) {
         player->invincePeriod = fInvincibility;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetPlayerSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto fSpeed = getFloat(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setPlayerSpeed(fSpeed);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetPlayerMinSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto fMinSpeed = getFloat(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setMinSpeed(fMinSpeed);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetPlayerAccelerationPerSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto fAPS = getFloat(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setAccelPerSecond(fAPS);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetPlayerTunnelPos(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto vTunnel = getVector(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setTunnelPos(vTunnel);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_GetPlayerTunnelNeg(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofVector(session ? session->tunnelNeg() : glm::vec3(0.0f));
-}
-
-static Variable SWMG_SetPlayerTunnelNeg(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto vTunnel = getVector(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setTunnelNeg(vTunnel);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_GetPlayerOrigin(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofVector(session ? session->origin() : glm::vec3(0.0f));
-}
-
-static Variable SWMG_SetPlayerOrigin(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto vOrigin = getVector(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setPlayerOrigin(vOrigin);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_GetGunBankHorizontalSpread(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofFloat(bank ? bank->spec.horizSpread : 0.0f);
-}
-
-static Variable SWMG_GetGunBankVerticalSpread(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofFloat(bank ? bank->spec.vertSpread : 0.0f);
-}
-
-static Variable SWMG_GetGunBankSensingRadius(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofFloat(bank ? bank->spec.sensingRadius : 0.0f);
-}
-
-static Variable SWMG_GetGunBankInaccuracy(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-
-    // Execute
-    return Variable::ofFloat(bank ? bank->spec.inaccuracy : 0.0f);
-}
-
-static Variable SWMG_SetGunBankHorizontalSpread(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto fHorizontalSpread = getFloat(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.horizSpread = fHorizontalSpread;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetGunBankVerticalSpread(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto fVerticalSpread = getFloat(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.vertSpread = fVerticalSpread;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetGunBankSensingRadius(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto fSensingRadius = getFloat(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.sensingRadius = fSensingRadius;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_SetGunBankInaccuracy(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bank = mgGunBank(mgFollower(mgActor(args, 0, ctx)), getInt(args, 1));
-    auto fInaccuracy = getFloat(args, 2);
-
-    // Execute
-    if (bank) {
-        bank->spec.inaccuracy = fInaccuracy;
     }
     return Variable::ofNull();
 }
@@ -901,171 +1081,22 @@ static Variable SWMG_StartInvulnerability(const std::vector<Variable> &args, con
     return Variable::ofNull();
 }
 
-static Variable SWMG_GetPlayerMaxSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofFloat(session ? session->maxSpeed() : 0.0f);
-}
-
-static Variable SWMG_SetPlayerMaxSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto fMaxSpeed = getFloat(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setPlayerMaxSpeed(fMaxSpeed);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_GetSoundFrequency(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFollower = mgFollower(mgActor(args, 0, ctx));
-    auto nSound = mgSoundSlot(getInt(args, 1));
-
-    // Execute
-    return Variable::ofInt((oFollower && nSound >= 0) ? oFollower->soundFrequency[nSound] : 0);
-}
-
-static Variable SWMG_SetSoundFrequency(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFollower = mgFollower(mgActor(args, 0, ctx));
-    auto nSound = mgSoundSlot(getInt(args, 1));
-    auto nFrequency = getInt(args, 2);
-
-    // Execute
-    if (oFollower && nSound >= 0) {
-        oFollower->soundFrequency[nSound] = nFrequency;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_GetSoundFrequencyIsRandom(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFollower = mgFollower(mgActor(args, 0, ctx));
-    auto nSound = mgSoundSlot(getInt(args, 1));
-
-    // Execute
-    return Variable::ofInt((oFollower && nSound >= 0) ? oFollower->soundFrequencyRandom[nSound] : 0);
-}
-
-static Variable SWMG_SetSoundFrequencyIsRandom(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFollower = mgFollower(mgActor(args, 0, ctx));
-    auto nSound = mgSoundSlot(getInt(args, 1));
-    auto bIsRandom = getInt(args, 2);
-
-    // Execute
-    if (oFollower && nSound >= 0) {
-        oFollower->soundFrequencyRandom[nSound] = bIsRandom != 0 ? 1 : 0;
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_GetSoundVolume(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFollower = mgFollower(mgActor(args, 0, ctx));
-    auto nSound = mgSoundSlot(getInt(args, 1));
-
-    // Execute
-    return Variable::ofInt((oFollower && nSound >= 0) ? oFollower->soundVolume[nSound] : 0);
-}
-
-static Variable SWMG_SetSoundVolume(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFollower = mgFollower(mgActor(args, 0, ctx));
-    auto nSound = mgSoundSlot(getInt(args, 1));
-    auto nVolume = getInt(args, 2);
-
-    // Execute
-    if (oFollower && nSound >= 0) {
-        oFollower->soundVolume[nSound] = glm::clamp(nVolume, 0, 127);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_GetPlayerTunnelInfinite(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    auto session = mgSession(ctx);
-    return Variable::ofVector(session ? session->tunnelInfinite() : glm::vec3(0.0f));
-}
-
-static Variable SWMG_SetPlayerTunnelInfinite(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto vInfinite = getVector(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setTunnelInfinite(vInfinite);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_GetSwoopUpgrade(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto nSlot = getInt(args, 0);
-
-    // Execute: the upgrade the party carries in swoop slot 1-3 (0-based here:
-    // PT_SWOOP1-3); 0 for a slot out of range.
-    const auto &upgrades = ctx.game.party().persistedState().swoopUpgrades;
-    return Variable::ofInt(nSlot >= 0 && nSlot < static_cast<int>(upgrades.size()) ? static_cast<int>(upgrades[nSlot]) : 0);
-}
-
 static Variable SWMG_GetTrackPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFollower = mgFollower(mgActor(args, 0, ctx));
-
-    // Execute: where the follower's hook sits on its track; the origin without a follower.
-    return Variable::ofVector(oFollower ? glm::vec3(oFollower->hook[3]) : glm::vec3(0.0f));
-}
-
-static Variable SWMG_SetFollowerPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto vPos = getVector(args, 0);
-
-    // Execute: moves the player's follower to the offset (kept inside the tunnel,
-    // like SWMG_SetPlayerOffset) and answers the offset it ended on.
-    auto session = mgSession(ctx);
-    if (!session) {
-        return Variable::ofVector(glm::vec3(0.0f));
-    }
-    session->setPlayerOffset(vPos);
-    return Variable::ofVector(session->offset());
+    // Execute: every follower answers the origin.
+    return Variable::ofVector(glm::vec3(0.0f));
 }
 
 static Variable SWMG_DestroyMiniGameObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oObject = mgActor(args, 0, ctx);
 
-    // Execute: takes the object out of play and out of the enemy / obstacle lists without running its OnDeath.
+    // Execute: an obstacle leaves the obstacle list and the scene. Nothing else does.
     auto session = mgSession(ctx);
     if (session && oObject) {
-        session->destroy(*oObject);
+        session->removeObstacle(*oObject);
     }
     return Variable::ofNull();
 }
-
-static Variable SWMG_SetJumpSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto fSpeed = getFloat(args, 0);
-
-    // Execute
-    if (auto session = mgSession(ctx)) {
-        session->setJumpSpeed(fSpeed);
-    }
-    return Variable::ofNull();
-}
-
-static Variable SWMG_PlayerApplyForce(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto vForce = getVector(args, 0);
-    (void)vForce;
-
-    // Execute
-    // intentionally stubbed: the player moves along its track by steering only; there is no force model to push it
-    return Variable::ofNull();
-}
-
 
 void Routines::registerMinigameKotorRoutines() {
     insert(520, "SWMG_SetLateralAccelerationPerSecond", R_VOID, {R_FLOAT}, &SWMG_SetLateralAccelerationPerSecond);

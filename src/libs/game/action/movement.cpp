@@ -464,9 +464,13 @@ void MoveToLocationAction::execute(std::shared_ptr<Action> self, Object &actor, 
     if (_force) {
         // Co-op fork: a forced move ends only on arriving. A walk that ended
         // short (bumped into creatures, or a wall) or found no path sets out
-        // again, until the timeout above jumps the mover there.
+        // again, until the timeout above jumps the mover there. Upstream
+        // (62c95a8ce): a walk that ended short against a door or a creature in
+        // the way never counts as arriving; the door can open, or the creature
+        // move on, after the walk gets there.
         const float arrival = _closeRange + kForcedArrivalAllowance;
-        if (reached && creatureActor->getSquareDistanceTo(glm::vec2(destination)) <= arrival * arrival) {
+        if (reached && !creatureActor->walkEndedShort() &&
+            creatureActor->getSquareDistanceTo(glm::vec2(destination)) <= arrival * arrival) {
             complete();
         }
         return;
@@ -1017,6 +1021,13 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     // keeps running once it has caught up.
     auto creatureActor = _game.getObjectById<Creature>(actor.id());
     if (!creatureActor || creatureActor == leader || !_game.party().isMember(*creatureActor)) {
+        complete();
+        return;
+    }
+
+    // Following never ends of itself, so an action queued behind it, such as
+    // a conversation a script starts, takes its place.
+    if (actor.hasActionsBehind(*this)) {
         complete();
         return;
     }

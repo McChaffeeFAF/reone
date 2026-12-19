@@ -65,6 +65,7 @@ public:
     GUISound getAlignmentShift(bool) const override { return {}; }
     GUISound getPanelAdded() const override { return {}; }
     GUISound getPanelRemoved() const override { return {}; }
+    GUISound getMessageBoxOpened(bool) const override { return {}; }
     std::shared_ptr<audio::AudioSource> play(GUISound) override { return nullptr; }
 };
 
@@ -97,11 +98,18 @@ public:
             return nullptr;
         auto self = const_cast<RecordingGUI *>(this);
         ControlType type = ControlType::Label;
-        if (tag.rfind("BTN_", 0) == 0)
+        // Party selection's portraits, BTN_NPC and a number, are toggle buttons.
+        const bool portrait = tag.rfind("BTN_NPC", 0) == 0 && tag.size() > 7 &&
+                              tag.find_first_not_of("0123456789", 7) == std::string::npos;
+        if (portrait)
+            type = ControlType::ToggleButton;
+        else if (tag.rfind("BTN_", 0) == 0 || (tag.size() > 4 && tag.compare(tag.size() - 4, 4, "_BTN") == 0))
             type = ControlType::Button;
         else if (tag.rfind("LBLH_", 0) == 0)
             type = ControlType::ImageButton;
-        else if (tag.rfind("LB_", 0) == 0)
+        else if (tag.rfind("SLD_", 0) == 0)
+            type = ControlType::Slider;
+        else if (tag.rfind("LB_", 0) == 0 || tag.rfind("LST_", 0) == 0)
             type = ControlType::ListBox;
         else if (tag.rfind("PB_", 0) == 0)
             type = ControlType::ProgressBar;
@@ -121,6 +129,13 @@ public:
             definition.PROTOITEM->EXTENT = {40, 0, 0, 280};
             definition.PROTOITEM->TEXT = definition.TEXT;
             definition.PROTOITEM->HILIGHT.emplace();
+            if (tag == "LB_ABILITY") {
+                definition.PROTOITEM->CONTROLTYPE = static_cast<int>(ControlType::ImageButton);
+                definition.SCROLLBAR.emplace();
+                definition.SCROLLBAR->CONTROLTYPE = static_cast<int>(ControlType::ScrollBar);
+                definition.SCROLLBAR->TAG = tag + "_SCROLL";
+                definition.SCROLLBAR->EXTENT = {300, 280, 0, 20};
+            }
         }
         auto control = std::shared_ptr<Control>(self->newControl(type, tag));
         control->load(definition);
@@ -185,12 +200,16 @@ public:
     bool browsingRoster() const override { return equipment.canBrowseCharacters; }
     std::shared_ptr<Creature> browsedCharacter() const override { return nullptr; }
     int browsedRosterIndex() const override { return -1; }
-    void changeCharacter(int) override {}
+    bool changeCharacter(int) override { return false; }
+    bool stepCharacter(int) override { return false; }
     int begins {0}, ends {0}, nextRequests {0}, previousRequests {0};
     InventoryView readInventory(InventoryFilter) override { return inventory; }
     std::optional<int> useItem(uint64_t) override { return std::nullopt; }
     void noteItemViewed(uint64_t) override {}
     void markViewedItemsSeen() override {}
+    InventoryFilter filter() const override { return shownFilter; }
+    void setFilter(InventoryFilter filter) override { shownFilter = filter; }
+    InventoryFilter shownFilter {InventoryFilter::All};
     EquipmentView readEquipmentOverview() override { return equipment; }
     EquipmentView readEquipment(int) override { return equipment; }
     void equip(uint64_t revision, uint64_t handle, int slot) override {

@@ -35,6 +35,7 @@
 #include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/map.h"
+#include "reone/game/gui/portraitmarks.h"
 #include "reone/game/gui/sounds.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/camera.h"
@@ -54,7 +55,10 @@
 #include "reone/gui/control/label.h"
 #include "reone/gui/guis.h"
 #include "reone/resource/exception/notfound.h"
+#include "reone/resource/parser/gff/gui.h"
 #include "reone/resource/provider/audioclips.h"
+#include "reone/resource/provider/fonts.h"
+#include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/resource/strings.h"
 #include "reone/system/logutil.h"
@@ -85,124 +89,6 @@ namespace game {
 static float interfaceScalar(bool tsl, int screenWidth) {
     return tsl && screenWidth > 1022 ? 1.0f + ((screenWidth - 1022) / 1024) * 0.5f : 1.0f;
 }
-
-/**
- * The state a party portrait shows, in order of precedence: fallen, able to
- * level up, held helpless. A fallen member shows no mark; a pending level-up
- * shows ahead of being held helpless.
- */
-enum class PortraitState {
-    Normal,
-    Down,
-    LevelUp,
-    Debilitated
-};
-
-static PortraitState portraitState(const Creature &member) {
-    if (member.isDead() || member.isTemporarilyDead()) {
-        return PortraitState::Down;
-    }
-    if (member.isLevelUpPending()) {
-        return PortraitState::LevelUp;
-    }
-    if (member.isDebilitated()) {
-        return PortraitState::Debilitated;
-    }
-    return PortraitState::Normal;
-}
-
-// Effect stacks
-//
-// Each portrait shows one icon for every beneficial effect on its member and
-// one for every harmful effect, stacked over the portrait. A member who is
-// fallen, able to level up or held helpless shows no stacks. The icons are
-// laid out to the pixel by the rules below.
-
-/** The leader's portrait stacks at most nine icons of a kind; another member's at most five. */
-static constexpr int kLeaderEffectStackMax = 9;
-static constexpr int kMemberEffectStackMax = 5;
-/** A stack of up to four icons is centred on the portrait's effect icon. */
-static constexpr int kCentredEffectStackMax = 4;
-/** A longer harmful stack starts this far above the bottom of the portrait. */
-static constexpr int kLeaderEffectStackBottomMargin = 16;
-static constexpr int kMemberEffectStackBottomMargin = 8;
-
-/** The distance between the icons of a stack, before scaling. */
-static int effectStackSpacing(int count, bool leader) {
-    if (!leader) {
-        return 5;
-    }
-    switch (count) {
-    case 6:
-        return 8;
-    case 7:
-        return 7;
-    case 8:
-        return 6;
-    case 9:
-        return 5;
-    default:
-        return 10;
-    }
-}
-
-/** In a stack of seven or eight icons, the gaps after the first and the third icon are a pixel narrower. */
-static bool isEffectStackGapNarrowed(int count, int index) {
-    return (count == 7 || count == 8) && (index == 0 || index == 2);
-}
-
-/**
- * Draw \p label once for each icon of a stack of \p effects, clipped to the
- * portrait. Beneficial icons are drawn from the top down, harmful ones from the
- * bottom up.
- */
-static void renderEffectStack(
-    Label &label,
-    const Control::Extent &portrait,
-    int effects,
-    bool leader,
-    bool beneficial,
-    float scalar,
-    const glm::ivec2 &screenSize,
-    const glm::ivec2 &controlOffset,
-    scene::IRenderPass &pass,
-    graphics::IContext &context) {
-
-    const int count = std::min(effects, leader ? kLeaderEffectStackMax : kMemberEffectStackMax);
-    if (count == 0) {
-        return;
-    }
-    const int spacing = static_cast<int>(effectStackSpacing(count, leader) * scalar);
-    const int direction = beneficial ? 1 : -1;
-    int top;
-    if (count <= kCentredEffectStackMax) {
-        top = label.extent().top - direction * (count - 1) * (spacing / 2);
-    } else if (beneficial) {
-        top = portrait.top + 1;
-    } else {
-        const int bottomMargin = leader ? kLeaderEffectStackBottomMargin : kMemberEffectStackBottomMargin;
-        top = portrait.top + portrait.height - bottomMargin - 1;
-    }
-
-    const glm::ivec4 clip {controlOffset.x + portrait.left, controlOffset.y + portrait.top, portrait.width, portrait.height};
-
-    bool wasVisible = label.isVisible();
-    label.setVisible(true);
-    graphics::withScissorRect(context, screenSize, clip, [&]() {
-        for (int index = 0; index < count; ++index) {
-            glm::ivec2 offset = controlOffset;
-            offset.y += top - label.extent().top;
-            label.render(screenSize, offset, pass);
-            top += direction * spacing;
-            if (isEffectStackGapNarrowed(count, index)) {
-                top -= direction;
-            }
-        }
-    });
-    label.setVisible(wasVisible);
-}
-
-// END Effect stacks
 
 // Pause indicator
 
@@ -276,9 +162,6 @@ static std::shared_ptr<graphics::Texture> castIcon(const Spell &spell, const std
     return *item && (*item)->isRuntimeLive() ? (*item)->icon() : nullptr;
 }
 
-/** Authored-canvas gap between the minimap frame and the TSL bark bubble. */
-static constexpr int kBarkBubbleMapGap = 8;
-
 /**
  * TSL's box of the action bar's announcements and prompts: its place on the
  * authored canvas, its frame in the interface's green, its fill tinted like
@@ -300,6 +183,20 @@ static constexpr int kLeaderDebilitatedCombatMessage = 47915;
 static constexpr int kDarkSideVisual = 9014;
 static constexpr int kLightSideVisual = 9015;
 
+/** The canvas the HUD is laid out on and scaled from, whatever its layout. */
+static constexpr glm::ivec2 kLayoutCanvasSize {800, 600};
+/** The combat controls, centred under the screen's middle. */
+static constexpr const char *kCentredCombatControls[] = {
+    "BTN_CLEARALL", "BTN_CLEARONE", "BTN_CLEARONE2",
+    "LBL_CMBTMODEMSG", "LBL_CMBTMSGBG", "LBL_COMBATBG1", "LBL_COMBATBG2", "LBL_COMBATBG3",
+    "LBL_QUEUE0", "LBL_QUEUE1", "LBL_QUEUE2", "LBL_QUEUE3"};
+/**
+ * The controls KotOR's layouts for larger screens stretch with the screen:
+ * the combat line and its backing across the top, and the margin bounding
+ * the hover reticle.
+ */
+static constexpr const char *kStretchedControls[] = {"LBL_CMBTMODEMSG", "LBL_CMBTMSGBG", "LBL_ARROW_MARGIN"};
+
 static void tintHUDMenuButton(const std::shared_ptr<Button> &button, const glm::vec3 &baseColor) {
     if (!button) {
         return;
@@ -307,15 +204,91 @@ static void tintHUDMenuButton(const std::shared_ptr<Button> &button, const glm::
     button->setBorderColor(baseColor);
 }
 
-void HUD::preload(IGUI &gui) {
-    gui.setResolution(800, 600);
-    gui.setScaling(GUI::ScalingMode::PositionRelativeToCenter);
-    gui.setImageButtonTextPulses(isTSL());
+void HUD::init() {
+    // Picked as the HUD loads rather than as it is made, so making one reads
+    // no files.
+    _layout = chooseLayout();
+    _resRef = _layout.resRef;
+    GameGUI::init();
+}
 
-    static constexpr const char *kCentredCombatControls[] = {
-        "BTN_CLEARALL", "BTN_CLEARONE", "BTN_CLEARONE2",
-        "LBL_CMBTMODEMSG", "LBL_CMBTMSGBG", "LBL_COMBATBG1", "LBL_COMBATBG2", "LBL_COMBATBG3",
-        "LBL_QUEUE0", "LBL_QUEUE1", "LBL_QUEUE2", "LBL_QUEUE3"};
+HUD::Layout HUD::chooseLayout() const {
+    if (isTSL()) {
+        return {guiResRef("mipc28x6"), kLayoutCanvasSize};
+    }
+    // KotOR has a HUD for each of the screen sizes it offered, picked by the
+    // screen's width and, 1280 wide, its height; any other screen takes the
+    // 800x600 one. A layout missing from the game's files gives way to the
+    // next one here: KotOR ships no layout for 1280x1024, whose screen takes
+    // the 1280x960 one, made for the same width. Whichever it is, the HUD is
+    // placed on the 800x600 canvas (placeOnCanvas) and scaled from it.
+    const GraphicsOptions &options = _game.options().graphics;
+    SmallVector<Layout, 3> candidates;
+    if (options.width == 1024) {
+        candidates.push_back({"mipc210x7", {1024, 768}});
+    } else if (options.width == 1280 && options.height == 1024) {
+        candidates.push_back({"mipc212x10", {1280, 1024}});
+        candidates.push_back({"mipc212x9", {1280, 960}});
+    } else if (options.width == 1280 && options.height == 960) {
+        candidates.push_back({"mipc212x9", {1280, 960}});
+    } else if (options.width == 1600) {
+        candidates.push_back({"mipc216x12", {1600, 1200}});
+    }
+    candidates.push_back({"mipc28x6", kLayoutCanvasSize});
+    for (size_t i = 0; i + 1 < candidates.size(); ++i) {
+        if (_services.resource.gffs.get(candidates[i].resRef, ResType::Gui)) {
+            return candidates[i];
+        }
+    }
+    return candidates.back();
+}
+
+// Places the HUD's controls of a layout made for a larger screen on the
+// 800x600 canvas, on one axis: a control in the far half of the layout's
+// \p size comes \p extra nearer, a centred one half of it, and one stretched
+// across the middle keeps its near edge and is \p extra shorter.
+static void placeOnCanvasAxis(int &position, int &length, int size, int extra, bool stretched, bool centred) {
+    if (stretched && 2 * position < size && 2 * (position + length) > size) {
+        length -= extra;
+    } else if (centred) {
+        position -= extra / 2;
+    } else if (2 * position >= size) {
+        position -= extra;
+    }
+}
+
+void HUD::placeOnCanvas() {
+    if (_layout.size == kLayoutCanvasSize) {
+        return;
+    }
+    const auto gff = _services.resource.gffs.get(_layout.resRef, ResType::Gui);
+    if (!gff) {
+        return;
+    }
+    const glm::ivec2 extra = _layout.size - kLayoutCanvasSize;
+    const auto layout = resource::generated::parseGUI(*gff);
+    for (const auto &entry : layout.CONTROLS) {
+        auto control = _gui->findControl(entry.TAG);
+        if (!control) {
+            continue;
+        }
+        const bool stretched = std::find(std::begin(kStretchedControls), std::end(kStretchedControls), entry.TAG) != std::end(kStretchedControls);
+        const bool centred = std::find(std::begin(kCentredCombatControls), std::end(kCentredCombatControls), entry.TAG) != std::end(kCentredCombatControls);
+        // From the layout's own extent, so a HUD built again on the same
+        // controls places them once.
+        Control::Extent extent(entry.EXTENT.LEFT, entry.EXTENT.TOP, entry.EXTENT.WIDTH, entry.EXTENT.HEIGHT);
+        placeOnCanvasAxis(extent.left, extent.width, _layout.size.x, extra.x, stretched, centred);
+        placeOnCanvasAxis(extent.top, extent.height, _layout.size.y, extra.y, stretched, false);
+        control->setAuthoredExtent(std::move(extent));
+    }
+    _gui->refreshLayout();
+}
+
+void HUD::preload(IGUI &gui) {
+    gui.setResolution(kHUDCanvasWidth, kHUDCanvasHeight);
+    gui.setScaling(GUI::ScalingMode::PositionRelativeToCenter);
+    setActiveTextColors(gui);
+
     for (auto tag : kCentredCombatControls) {
         gui.setControlScaling(tag, GUI::ScalingMode::ScaledRelativeToCenter);
     }
@@ -425,6 +398,7 @@ void HUD::refreshAutoCombatButton(bool visible) {
 }
 
 void HUD::onGUILoaded() {
+    placeOnCanvas();
     bindControls();
     addAutoCombatButton();
 
@@ -510,10 +484,17 @@ void HUD::onGUILoaded() {
              _controls.LBL_DARKSHIFT, _controls.LBL_DEBILATATED1, _controls.LBL_DEBILATATED2,
              _controls.LBL_DEBILATATED3, _controls.LBL_DISABLE1, _controls.LBL_DISABLE2, _controls.LBL_DISABLE3,
              _controls.LBL_JOURNAL, _controls.LBL_HEALTHBG, _controls.PB_HEALTH, _controls.LBL_ITEMRCVD, _controls.LBL_ITEMLOST,
-             _controls.LBL_LIGHTSHIFT, _controls.LBL_MAP, _controls.LBL_MOULDING1, _controls.LBL_MOULDING3,
+             _controls.LBL_LIGHTSHIFT, _controls.LBL_MAP,
              _controls.LBL_NAME, _controls.LBL_NAMEBG, _controls.LBL_PLOTXP, _controls.LBL_STEALTHXP,
              _controls.LBL_ARROW}) {
         setVisible(control, false);
+    }
+    // Ours on KotOR's layout: the left moulding follows the toggle column
+    // (updateModeToggles) and the third stays hidden; TSL's layout shows
+    // every moulding it holds (upstream e3a52a162).
+    if (!isTSL()) {
+        setVisible(_controls.LBL_MOULDING1, false);
+        setVisible(_controls.LBL_MOULDING3, false);
     }
     // Pause, solo mode and Stealth Mode are live (k1hud_parity_2.md,
     // stealth.md): their SELECTED art shows the state. K1's mipc2* layouts
@@ -547,11 +528,22 @@ void HUD::onGUILoaded() {
         _game.requestStealth();
     });
     setVisible(_controls.TB_STEALTH, false);
+    // Every status mark and the level-up marks pulse their fill whenever they
+    // show (upstream); a mark the presented layout lacks is skipped.
+    for (size_t i = 0; i < _statusFlashes.size(); ++i) {
+        if (auto mark = statusFlashLabel(static_cast<StatusSummaryCategory>(i))) {
+            mark->get().setBorderPulsing(false, true);
+        }
+    }
+    for (const auto &mark : {_controls.LBL_LEVELUP1, _controls.LBL_LEVELUP2, _controls.LBL_LEVELUP3}) {
+        if (mark) {
+            mark->setBorderPulsing(false, true);
+        }
+    }
 
+    // Every moulding the layout holds shows: KotOR's three, TSL's first and
+    // third, the third the box behind its action bars (upstream).
     if (isTSL()) {
-        // KotOR shows its three mouldings; TSL only the second (upstream).
-        setVisible(_controls.LBL_MOULDING1, false);
-        setVisible(_controls.LBL_MOULDING3, false);
         tintHUDMenuButton(_controls.BTN_EQU, _baseColor);
         tintHUDMenuButton(_controls.BTN_INV, _baseColor);
         tintHUDMenuButton(_controls.BTN_CHAR, _baseColor);
@@ -615,6 +607,10 @@ void HUD::onGUILoaded() {
     // The weapon swap queues through the leader's combat round; a co-op
     // client asks the host (requestWeaponSwitch).
     setOnClick(_controls.BTN_SWAPWEAPONS, [this]() {
+        // TSL's picture flips with every click, whichever weapons are in hand (upstream).
+        if (isTSL()) {
+            _controls.BTN_SWAPWEAPONS->toggle();
+        }
         if (auto leader = _game.party().getLeader()) {
             if (auto *coop = _game.coop(); (coop && coop->isClient()) || _game.party().canTakeLocalOrders(*leader)) {
                 requestWeaponSwitch(_game, *leader);
@@ -625,20 +621,19 @@ void HUD::onGUILoaded() {
     // that cannot be commanded keeps, its pending round entries and its targets.
     // The button shows only while the leader is in combat mode.
     // It also takes the rejection message off the action bar.
-    setOnClick(_controls.BTN_CLEARALL, [this]() {
-        // Co-op: a client's character fights on the host, which clears it.
-        if (auto *coop = _game.coop(); coop && coop->isClient()) {
-            coop->submitRequest(net::CommandType::Cancel, 0, 1);
-            return;
-        }
-        const auto leader = _game.party().getLeader();
-        if (!leader || !_game.party().canTakeLocalOrders(*leader)) {
-            return;
-        }
-        leader->setPartyCombatMode(false);
-        _game.combat().clearAllOrders(*leader);
-        _actionBar.clearRejection();
-    });
+    // Clear All: a co-op client asks the host; a leader that cannot take
+    // local orders keeps its actions (clearAllActions).
+    setOnClick(_controls.BTN_CLEARALL, [this]() { clearAllActions(); });
+    // An entry clicked with the alternate actions key held clears all first,
+    // with the click sound.
+    auto clearAllWithClick = [this]() {
+        _audioSource = _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+        clearAllActions();
+    };
+    _actionBar.setOnClearAll(clearAllWithClick);
+    _select.setOnClearAll(clearAllWithClick);
+    // The HUD's own controls take the pointer before the target menu's gaps.
+    _select.setHudHoldsPointer([this](int x, int y) { return holdsPointer(x, y); });
     // Both clear-one buttons clear one action.
     auto clearOne = [this]() {
         if (auto *coop = _game.coop(); coop && coop->isClient()) {
@@ -694,19 +689,15 @@ void HUD::onGUILoaded() {
     setOnClick(_controls.BTN_CHAR2, [selectMember]() { selectMember(1); });
     setOnClick(_controls.BTN_CHAR3, [selectMember]() { selectMember(2); });
 
-    // The target menu's columns stand as the layout places them.
-    _select.init(_controls.LBL_ARROW_MARGIN,
+    // The target menu takes its name, health bar and bounds from the layout,
+    // and its columns stand as the layout places them.
+    _select.init({_controls.LBL_ARROW_MARGIN, _controls.LBL_NAME, _controls.LBL_NAMEBG, _controls.PB_HEALTH,
+                  _controls.LBL_HEALTHBG, _controls.LBL_MENUBG, _controls.TB_PAUSE},
                  {SelectionOverlay::ColumnControls {_controls.BTN_TARGET0, _controls.BTN_TARGETUP0, _controls.BTN_TARGETDOWN0, _controls.LBL_TARGET0},
                   SelectionOverlay::ColumnControls {_controls.BTN_TARGET1, _controls.BTN_TARGETUP1, _controls.BTN_TARGETDOWN1, _controls.LBL_TARGET1},
                   SelectionOverlay::ColumnControls {_controls.BTN_TARGET2, _controls.BTN_TARGETUP2, _controls.BTN_TARGETDOWN2, _controls.LBL_TARGET2}});
 
     _barkBubble = std::make_unique<BarkBubble>(_game, _services);
-    if (isTSL() && _controls.LBL_MAPBORDER) {
-        // TSL authors the bark bubble over the minimap frame. Keep it below;
-        // both GUIs share the 800x600 authored canvas.
-        const auto &mapBorder = _controls.LBL_MAPBORDER->authoredExtent();
-        _barkBubble->setAuthoredTop(mapBorder.top + mapBorder.height + kBarkBubbleMapGap);
-    }
     _barkBubble->init();
 
     _statusSummary = std::make_unique<StatusSummary>(_game, _services, _game.statusSummary());
@@ -993,6 +984,15 @@ void HUD::flashStatus(StatusSummaryCategory category) {
     label->get().setVisible(true);
 }
 
+void HUD::restartStatusSummaryWait() {
+    _statusSummaryWait = 0.0f;
+    _statusSummaryLongFrame = false;
+}
+
+bool HUD::isStatusSummaryShown() const {
+    return _statusSummary && _statusSummary->isVisible();
+}
+
 void HUD::resetStatusSummaryPresentation() {
     for (size_t i = 0; i < _statusFlashes.size(); ++i) {
         _statusFlashes[i].reset();
@@ -1006,8 +1006,9 @@ void HUD::resetStatusSummaryPresentation() {
 }
 
 void HUD::onClick(const std::string &control) {
-    // The pause, solo and stealth toggles click like checkboxes.
-    if (control == "TB_PAUSE" || control == "TB_SOLO" || control == "TB_STEALTH") {
+    // The pause, solo and stealth toggles and TSL's weapon swap click like
+    // checkboxes.
+    if (control == "TB_PAUSE" || control == "TB_SOLO" || control == "TB_STEALTH" || control == "BTN_SWAPWEAPONS") {
         _audioSource = _services.game.guiSounds.play(_services.game.guiSounds.getCheckboxCheck());
         return;
     }
@@ -1045,25 +1046,47 @@ bool HUD::handle(const input::Event &event) {
     if (handleCoopPortraitClick(event)) {
         return true;
     }
-    // The HUD's controls come before the target menu floating over the world.
+    // The HUD's controls come before the world, and the target menu's
+    // controls, drawn over them, before both (holdsPointer).
     switch (event.type) {
     case input::EventType::MouseMotion: {
+        // The pointer on an action slot's frame is on that slot, unless a
+        // target menu control, drawn over it, takes it.
+        std::optional<size_t> slot;
+        if (!_game.isMouseLooking() && !_select.controlAt(event.motion.x, event.motion.y)) {
+            slot = _actionBar.slotAt(event.motion.x, event.motion.y);
+        }
+        _actionBar.setPointedSlot(slot);
         if (holdsPointer(event.motion.x, event.motion.y)) {
             _select.clearHover();
             return _gui->handle(event);
         }
-        // Off the HUD's controls the HUD leaves the control it hovered, then
-        // the target menu takes the move.
-        const bool taken {_gui->handle(event)};
+        // Off the HUD's controls, or on a target menu control over them, the
+        // HUD leaves the control it hovered, then the target menu takes the
+        // move.
+        bool taken {false};
+        if (_select.controlAt(event.motion.x, event.motion.y)) {
+            _gui->clearSelection();
+        } else {
+            taken = _gui->handle(event);
+        }
         return _select.handle(event) || taken;
     }
     case input::EventType::MouseButtonDown:
         if (holdsPointer(event.button.x, event.button.y)) {
-            return _gui->handle(event);
+            // A press on an action slot's frame, around its icon and arrows,
+            // is taken and does nothing.
+            return _gui->handle(event) || _actionBar.slotAt(event.button.x, event.button.y).has_value();
         }
         // A press while the mouse turns the camera moves the leader; the
         // hidden pointer clicks no HUD control.
         if (event.button.button == input::MouseButton::Left && _game.isMouseLooking()) {
+            return _select.handle(event);
+        }
+        // A press on a target menu control goes to the menu alone; one on
+        // the target's name or health bar is left to the world, as a press
+        // on the target.
+        if (_select.controlAt(event.button.x, event.button.y)) {
             return _select.handle(event);
         }
         break;
@@ -1073,7 +1096,12 @@ bool HUD::handle(const input::Event &event) {
     if (_select.handle(event)) {
         return true;
     }
-    return _gui->handle(event);
+    if (_gui->handle(event)) {
+        return true;
+    }
+    // The GUI leaves the wheel on an action slot's frame around its icon and
+    // arrows to the action bar.
+    return event.type == input::EventType::MouseWheel && _actionBar.handleFrameWheel(event.wheel);
 }
 
 HUD::MemberStatus HUD::memberStatus(resource::ITwoDAs &twoDas, const Creature &member) {
@@ -1185,6 +1213,20 @@ void HUD::updatePartyPortraits() {
                 vitalityBars[i]->setCurValue(maxHitPoints > 0
                     ? std::clamp(100 * member->currentHitPoints() / maxHitPoints, 0, 100)
                     : 0);
+                // A poisoned member's vitality bar is green (upstream): KotOR's
+                // fill image, TSL's fill colour, by the presented layout.
+                const bool poisoned {member->isPoisoned()};
+                if (_portraitPoisoned[i] != poisoned) {
+                    _portraitPoisoned[i] = poisoned;
+                    if (isTSL()) {
+                        // The interface's green and red, the same in both titles.
+                        vitalityBars[i]->setProgressColor(poisoned ? kK1ColorGreen : kTSLColorRed);
+                    } else {
+                        static constexpr char kPoisonedFill[] = "greenfill";
+                        static constexpr char kVitalityFill[] = "redfill";
+                        vitalityBars[i]->setProgressFill(poisoned ? kPoisonedFill : kVitalityFill);
+                    }
+                }
             }
             int forcePoints = member->maxForcePoints();
             show(forceBars[i], forcePoints > 0);
@@ -1213,7 +1255,62 @@ bool HUD::holdsPointer(int x, int y) const {
     if (isPausePanelShown() && _pauseLayoutReason && _pauseGUI && _pauseGUI->hasSelectableControlAt(x, y)) {
         return true;
     }
-    return _gui && _gui->hasSelectableControlAt(x, y);
+    // The target menu's controls are drawn over the HUD's and take the
+    // pointer before them; the gaps between its columns do not.
+    if (_select.controlAt(x, y)) {
+        return false;
+    }
+    return (_gui && _gui->hasSelectableControlAt(x, y)) || _actionBar.slotAt(x, y).has_value();
+}
+
+void HUD::clearSelection() {
+    GameGUI::clearSelection();
+    _actionBar.setPointedSlot(std::nullopt);
+}
+
+TargetMenuPart HUD::targetMenuPartAt(int x, int y) const {
+    if (_game.isMouseLooking() || holdsPointer(x, y)) {
+        return TargetMenuPart::None;
+    }
+    return _select.partAt(x, y);
+}
+
+// Both games wait a quarter second after play is ready for a pending summary,
+// and start the wait again whenever play is not ready, so a summary never
+// comes between two conversations or under a fade. The wait holds while the
+// world is paused, as their world clock stands still. A frame of a quarter
+// second or more does not count, so a hitch such as a load's leaves the wait
+// as it was; unlike in the games, a run of them counts a quarter second each
+// after the first, so the summary still comes when every frame is that slow.
+bool HUD::statusSummaryDue(float dt) {
+    static constexpr float kStatusSummaryWait = 0.25f;
+    const bool longFrame = dt >= kStatusSummaryWait;
+    const bool slowFrames = longFrame && _statusSummaryLongFrame;
+    _statusSummaryLongFrame = longFrame;
+    const auto &pending = _game.statusSummary().pending();
+    const bool waiting = !pending.empty() || pending.levelUpSound || pending.questNewSound || pending.questCompleteSound;
+    const bool summaryShown = _statusSummary && _statusSummary->isVisible();
+    if (!waiting || summaryShown || !_game.statusSummaryMayCome()) {
+        _statusSummaryWait = 0.0f;
+        return false;
+    }
+    if (_statusSummaryWait == 0.0f) {
+        _statusSummaryWait = kStatusSummaryWait;
+        return false;
+    }
+    if (_game.holdsWorld()) {
+        return false;
+    }
+    if (!longFrame) {
+        _statusSummaryWait -= dt;
+    } else if (slowFrames) {
+        _statusSummaryWait -= kStatusSummaryWait;
+    }
+    if (_statusSummaryWait > 0.0f) {
+        return false;
+    }
+    _statusSummaryWait = 0.0f;
+    return true;
 }
 
 void HUD::update(float dt) {
@@ -1225,16 +1322,21 @@ void HUD::update(float dt) {
 
     // Module/script work is updated before the HUD. Snapshotting here gives
     // all status events in that batch one deterministic coalescing boundary,
-    // without a user-visible timer or synchronous popup from the mutation.
-    // A pending level-up chime plays when its batch is presented, or at once
-    // when the batch has nothing to show.
+    // without a synchronous popup from the mutation; what comes in during the
+    // wait joins the batch. A pending level-up chime plays when its batch is
+    // presented, or after the wait when the batch has nothing to show.
     auto &summary = _game.statusSummary();
-    if (_statusSummary && !_game.feedbackOptions().statusSummary) {
+    if (!statusSummaryDue(dt)) {
+        // What is pending waits for play to settle.
+    } else if (_statusSummary && !_game.feedbackOptions().statusSummary) {
         // With the summary option off, the pending rows only flash their
         // indicators, the pending sounds play, and the batch is dropped.
+        // Credits that came back to where they were do not flash.
         const auto &pending = summary.pending();
         for (auto category : pending.activeCategories()) {
-            if (pending.flashes(category, _game.isTSL())) {
+            const bool creditsUnchanged =
+                category == StatusSummaryCategory::Credits && pending.entry(category).amount == 0;
+            if (pending.flashes(category) && !creditsUnchanged) {
                 flashStatus(category);
             }
         }
@@ -1248,6 +1350,7 @@ void HUD::update(float dt) {
     } else if (_statusSummary && _statusSummary->presentPending()) {
         // The summary takes all input, releases included; steering stops.
         _game.stopMovement();
+        _game.pauseForStatusSummary();
         playSummarySounds(*summary.displayed());
         presentAlignmentShift(*summary.displayed());
     } else if (const auto sounds = summary.takeSoundBatch()) {
@@ -1278,7 +1381,10 @@ void HUD::update(float dt) {
                             leader && leader->isInCombat());
     }
 
-    updateCombatMessage(dt);
+    // The combat line, the status flashes and a bark go by the world's clock,
+    // and so wait while play is paused.
+    const float worldStep = _game.worldClockStep();
+    updateCombatMessage(worldStep);
     for (size_t i = 0; i < _statusFlashes.size(); ++i) {
         const auto category = static_cast<StatusSummaryCategory>(i);
         auto label = statusFlashLabel(category);
@@ -1287,7 +1393,7 @@ void HUD::update(float dt) {
         }
         // An indicator other than the journal's sounds the new quest notice
         // as its flash gets under way; it plays with the next summary.
-        if (_statusFlashes[i].update(dt) && category != StatusSummaryCategory::Journal) {
+        if (_statusFlashes[i].update(worldStep) && category != StatusSummaryCategory::Journal) {
             summary.submitQuestSound(false);
         }
         label->get().setVisible(_statusFlashes[i].visible());
@@ -1295,17 +1401,19 @@ void HUD::update(float dt) {
 
     _select.update(dt);
     _actionBar.update(dt);
-    updateTransitionPresentation();
-    _barkBubble->update(dt);
-    if (_statusSummary && _statusSummary->isVisible()) {
-        _statusSummary->update(dt);
-    }
-
     // The minimap and its button show only while there is a map to show and
-    // the party's map isn't disabled.
+    // the party's map isn't disabled. The bark bubble takes its width from
+    // whether it shows this frame.
     const bool minimap = _game.map().isLoaded() && !_game.map().isDisabled();
     _controls.LBL_MAPBORDER->setVisible(minimap);
     _controls.BTN_MINIMAP->setVisible(minimap);
+    _barkBubble->setMinimapVisible(minimap);
+    _barkBubble->update(worldStep);
+    // The banner goes under the bubble as it stands this frame.
+    updateTransitionPresentation();
+    if (_statusSummary && _statusSummary->isVisible()) {
+        _statusSummary->update(dt);
+    }
 
     if (_capturePresentation) {
         setVisible(_controls.LBL_CHAR1, true);
@@ -1369,6 +1477,8 @@ void HUD::updateTransitionPresentation() {
     } else {
         _areaTransition->hide();
     }
+    // While a bark shows, the banner stands under its bubble.
+    _areaTransition->setTop(_barkBubble->shownBottom());
 }
 
 std::optional<TransitionPortal> HUD::currentTransitionCandidate() const {
@@ -1390,32 +1500,60 @@ std::optional<TransitionPortal> HUD::currentTransitionCandidate() const {
     }
     auto &graphicsCamera = *cameraSceneNode->camera();
 
-    TransitionView view;
-    view.leaderPosition = leader->position();
-    view.cameraViewProjection = graphicsCamera.projection() * graphicsCamera.view();
+    // The sight runs from the leader along the camera's view across the
+    // ground.
+    const glm::mat4 &view = graphicsCamera.view();
+    const glm::vec2 forward(-view[0][2], -view[1][2]);
+    if (glm::dot(forward, forward) == 0.0f) {
+        return std::nullopt;
+    }
+    TransitionSight sight;
+    sight.leaderPosition = leader->position();
+    sight.direction = glm::normalize(forward);
 
-    return pickTransitionPortal(module->area()->transitionPresentationPortals(), view);
+    // The point found must be in the leader's sight from its head, past
+    // nothing in the scene and no wall on the ground.
+    const Area &area = *module->area();
+    auto visible = [&](const TransitionPortal &portal, const glm::vec3 &point) {
+        const glm::vec3 &position = leader->position();
+        const float eyeHeight = position.z + leader->headHeight();
+        const glm::vec3 eye(position.x, position.y, eyeHeight);
+        const glm::vec3 to(point.x, point.y, eyeHeight);
+        std::optional<std::reference_wrapper<const Object>> target;
+        const auto object = _game.getObjectById(portal.objectId);
+        if (object) {
+            target = *object;
+        }
+        return area.isEyeLineClear(eye, to, *leader, target) &&
+               !area.isWalkLineBlocked(*leader, position, glm::vec3(point.x, point.y, position.z));
+    };
+    return pickTransitionPortal(area.transitionPresentationPortals(), sight, visible);
 }
 
 void HUD::render() {
-    _gui->render();
-    if (isPausePanelShown() && _pauseLayoutReason) {
-        _pauseGUI->render();
-    }
-
-    renderEffectStacks();
+    // The minimap lies under its frame.
     renderMinimap();
+    _gui->render();
+    // Co-op: the guest list under the minimap, over the layout.
     renderGuestList();
-
 
     _barkBubble->render();
     if (_areaTransition && _areaTransition->isVisible()) {
         _areaTransition->render();
     }
-    _select.render(_actionBar.isLeaderDown());
+    // The target menu is drawn over the action bar, as it takes the pointer
+    // before it, and the floating text and the portraits' effects over the
+    // menu.
     _actionBar.render();
+    _select.render(_actionBar.isLeaderDown());
     _game.floatingText().render();
     renderCoopNameTags();
+    renderEffectStacks();
+    // The pause indicator is drawn over the rest, the target menu included,
+    // as it takes the pointer before them; the co-op chat stays readable on top.
+    if (isPausePanelShown() && _pauseLayoutReason) {
+        _pauseGUI->render();
+    }
     renderCoopChat();
 }
 
@@ -1643,6 +1781,37 @@ void HUD::updateCombatMessage(float dt) {
 
 // END Combat-mode lines
 
+void HUD::clearAllActions() {
+    // Co-op: a client's character fights on the host, which clears it.
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        coop->submitRequest(net::CommandType::Cancel, 0, 1);
+        return;
+    }
+    const auto leader = _game.party().getLeader();
+    if (!leader || !_game.party().canTakeLocalOrders(*leader)) {
+        return;
+    }
+    leader->setPartyCombatMode(false);
+    _game.combat().clearAllOrders(*leader);
+    _actionBar.clearRejection();
+}
+
+void HUD::pressTargetActionKey(int column) {
+    if (_game.alternateActionsHeld()) {
+        _select.stepColumn(column);
+    } else {
+        _select.useColumn(column);
+    }
+}
+
+void HUD::pressPersonalActionKey(int bar) {
+    if (_game.alternateActionsHeld()) {
+        _actionBar.stepSlot(bar);
+    } else {
+        _actionBar.useSlot(bar);
+    }
+}
+
 void HUD::toggleCombat(bool enabled) {
     // The auto-combat toggle is usable out of combat too (owner, playtest 3).
     refreshAutoCombatButton(_game.party().getLeader() != nullptr);
@@ -1781,7 +1950,8 @@ void HUD::refreshActionQueueItems() const {
     // under way, shows the entry last handed on: an attack as that entry, a cast
     // or item use as itself. Without one an attack shows nothing. The
     // dispatcher then shows each entry still pending, or with none pending
-    // and nothing shown yet, the attack its round serves.
+    // and nothing shown yet, the entry last handed on, if it is still held, or
+    // the attack its round serves.
     SmallVector<Combat::PendingEntry, kActionQueueSize> pending;
     _game.combat().pendingScheduled(*leader, pending);
     bool currentShown = false;
@@ -1808,7 +1978,7 @@ void HUD::refreshActionQueueItems() const {
         }
         if (pending.empty()) {
             if (!currentShown) {
-                show(namedIcon(g_attackIcon));
+                show(current ? roundActionIcon(*current, dispatcher) : namedIcon(g_attackIcon));
             }
             continue;
         }

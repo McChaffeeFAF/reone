@@ -27,6 +27,8 @@
 #include "reone/graphics/preset.h"
 #include "reone/net/joincode.h"
 #include "reone/system/gamedetect.h"
+#include "reone/system/lognames.h"
+#include "reone/system/logspec.h"
 #include "reone/system/types.h"
 
 using namespace boost::program_options;
@@ -100,17 +102,16 @@ static std::filesystem::path detectLinuxInstall() {
     return {};
 }
 
+/** The largest pointer scale: eight times the pointer's own size already fills much of a screen. */
+static constexpr float kMaxCursorScale = 8.0f;
+
 std::unique_ptr<Options> OptionsParser::parse() {
     auto options = std::make_unique<Options>();
     applySteamDeckDefaults(*options);
 
-    int defaultLogChannels = 0;
-    for (auto &channel : options->logging.channels) {
-        defaultLogChannels |= static_cast<int>(channel);
-    }
-
     // Initialize options description
 
+    std::string backtraceSeverity = logSeverityName(options->logging.backtraceSeverity);
     options_description descCommon;
     descCommon.add_options()                                                                                                    //
         ("game", value<std::string>(), "path to game directory")                                                                //
@@ -154,6 +155,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-no-pause", value<bool>()->default_value(false)->implicit_value(true), "co-op host: nobody can pause (fully real-time)") //
         ("coop-pause-cooldown", value<float>()->default_value(0.0f), "co-op host: seconds a player waits between pauses") //
         ("coop-enemy-scaling", value<float>()->default_value(1.0f), "co-op host: enemy HP/damage scaling per extra player; 1 is the design curve, 0 off") //
+        ("workers", value<int>()->default_value(options->workers), "background worker threads, 0 picks from the hardware")       //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
         ("smart-companions", value<bool>()->default_value(true)->implicit_value(true), "Smarter companions (on by default; --smart-companions=0 turns them off): an engine-side brain fights for AI-controlled party members on the generic combat scripts (and for the player under auto-combat)") //
         ("autocombat", value<bool>()->default_value(false)->implicit_value(true), "the player character starts with auto-combat on (the AI fights for it; any input overrides)") //
@@ -168,6 +170,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
         ("fullresworld", value<bool>()->default_value(options->graphics.worldFullResolution), "world at full resolution")       //
         ("stretch", value<bool>()->default_value(options->graphics.stretch), "stretch to the window's shape")                   //
+        ("syscursor", value<bool>()->default_value(options->graphics.systemCursor), "show the cursor as the system's")          //
         ("wheelzoom", value<bool>()->default_value(options->game.wheelZoom), "zoom the follow camera with the mouse wheel")     //
         ("grass", value<bool>()->default_value(options->graphics.grass), "enable grass")                                        //
         ("brightness", value<int>()->default_value(options->game.brightness), "brightness, from 0 to 100")                      //
@@ -201,19 +204,19 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("guidialogtextscale", value<float>()->default_value(options->graphics.guiDialogTextScale), "dialog text scale")        //
         ("guiborderscale", value<float>()->default_value(options->graphics.guiBorderScale), "GUI border scale")                 //
         ("guilistscale", value<float>()->default_value(options->graphics.guiListScale), "GUI list row scale")                   //
+        ("cursorscale", value<float>()->default_value(options->graphics.cursorScale), "pointer scale")                          //
         ("musicvol", value<int>()->default_value(options->audio.musicVolume), "music volume in percents")                       //
         ("voicevol", value<int>()->default_value(options->audio.voiceVolume), "voice volume in percents")                       //
         ("soundvol", value<int>()->default_value(options->audio.soundVolume), "sound volume in percents")                       //
         ("movievol", value<int>()->default_value(options->audio.movieVolume), "movie volume in percents")                       //
-        ("forcesoftware", value<bool>()->default_value(options->audio.forceSoftware), "force software sound")                   //
-        ("eaxlevel", value<int>()->default_value(options->audio.eaxLevel), "EAX level, from 0 to 3")                            //
+        ("enveffects", value<bool>()->default_value(options->audio.environmentalEffects), "enable environmental effects")       //
         ("voices2d", value<int>()->default_value(options->audio.voices2D), "number of 2D voices, half for streams")             //
         ("voices3d", value<int>()->default_value(options->audio.voices3D), "number of 3D voices")                               //
         ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
         ("envnonstreaming", value<bool>()->default_value(options->audio.unstreamedReverb), "reverb unstreamed 3D sounds")       //
-        ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
-        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask for debug and info messages")                                            //
-        ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
+        ("logbacktraces", value<std::string>()->default_value(backtraceSeverity), "least severe log level with a backtrace")    //
+        ("logsev", value<std::string>()->default_value(formatLogSpec(options->logging.spec)), "log levels, such as info or info,script=trace") //
+        ("renderdiag", value<bool>()->default_value(true), "keep render diagnostics (warnings, once per problem) on when logsev raises the default above warn, unless logsev names their channel");
 
     // Tier 2 features: one boolean key each (graphicsFeatureToggles).
     for (const auto &toggle : graphicsFeatureToggles()) {
@@ -301,6 +304,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.vsync = vars["vsync"].as<bool>();
     options->graphics.worldFullResolution = vars["fullresworld"].as<bool>();
     options->graphics.stretch = vars["stretch"].as<bool>();
+    options->graphics.debugOutput = options->game.developer;
+    options->graphics.systemCursor = vars["syscursor"].as<bool>();
     options->graphics.grass = vars["grass"].as<bool>();
     options->graphics.shadows = vars["shadows"].as<bool>();
     options->graphics.particles = vars["particles"].as<bool>();
@@ -370,62 +375,43 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.guiDialogTextScale = positiveFiniteScale(vars, "guidialogtextscale");
     options->graphics.guiBorderScale = positiveFiniteScale(vars, "guiborderscale");
     options->graphics.guiListScale = positiveFiniteScale(vars, "guilistscale");
+    options->graphics.cursorScale = positiveFiniteScale(vars, "cursorscale");
+    if (options->graphics.cursorScale > kMaxCursorScale) {
+        throw std::invalid_argument("--cursorscale must be at most 8");
+    }
     options->audio.musicVolume = vars["musicvol"].as<int>();
     options->audio.voiceVolume = vars["voicevol"].as<int>();
     options->audio.soundVolume = vars["soundvol"].as<int>();
     options->audio.movieVolume = vars["movievol"].as<int>();
-    options->audio.forceSoftware = vars["forcesoftware"].as<bool>();
-    options->audio.eaxLevel = std::clamp(vars["eaxlevel"].as<int>(), 0, audio::AudioOptions::kMaxEAXLevel);
+    options->audio.environmentalEffects = vars["enveffects"].as<bool>();
     options->audio.voices2D = vars["voices2d"].as<int>();
     options->audio.voices3D = vars["voices3d"].as<int>();
     options->audio.streamedReverb = vars["envstreaming"].as<bool>();
     options->audio.unstreamedReverb = vars["envnonstreaming"].as<bool>();
-    options->logging.severity = static_cast<LogSeverity>(vars["logsev"].as<int>());
-
-    std::set<LogChannel> logChannels;
-    int logChannelsMask = vars["logch"].as<int>();
-    if ((logChannelsMask & static_cast<int>(LogChannel::Global)) != 0) {
-        logChannels.insert(LogChannel::Global);
+    auto parsedSpec = parseLogSpec(vars["logsev"].as<std::string>());
+    options->logging.spec = parsedSpec.spec;
+    for (const auto &warning : parsedSpec.warnings) {
+        options->logging.warnings.push_back("Skipped in logsev: " + warning);
     }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Resources)) != 0) {
-        logChannels.insert(LogChannel::Resources);
+    auto backtraces = vars["logbacktraces"].as<std::string>();
+    if (auto severity = logSeverityFromName(backtraces)) {
+        options->logging.backtraceSeverity = *severity;
+    } else {
+        options->logging.warnings.push_back("Skipped logbacktraces: '" + backtraces + "' is not a log level; levels are " + logSeverityNames());
     }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Resources2)) != 0) {
-        logChannels.insert(LogChannel::Resources2);
+    // Render diagnostics are warnings; renderdiag keeps them on even when
+    // logsev raises the default above warn, unless logsev gives their channel
+    // a level of its own. MERGE-NOTE (sync 1219): upstream's channel list has
+    // no Render channel; this uses Graphics, the render diagnostics' channel
+    // or its parent, whichever way the merged LogChannel list carries it.
+    constexpr LogChannel kRenderDiagnosticsChannel = LogChannel::Graphics;
+    if (vars["renderdiag"].as<bool>() && options->logging.spec.channelSeverities.count(kRenderDiagnosticsChannel) == 0 &&
+        options->logging.spec.severityOf(kRenderDiagnosticsChannel) > LogSeverity::Warn) {
+        options->logging.spec.channelSeverities[kRenderDiagnosticsChannel] = LogSeverity::Warn;
     }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Graphics)) != 0) {
-        logChannels.insert(LogChannel::Graphics);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Audio)) != 0) {
-        logChannels.insert(LogChannel::Audio);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::GUI)) != 0) {
-        logChannels.insert(LogChannel::GUI);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Perception)) != 0) {
-        logChannels.insert(LogChannel::Perception);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Conversation)) != 0) {
-        logChannels.insert(LogChannel::Conversation);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Combat)) != 0) {
-        logChannels.insert(LogChannel::Combat);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script)) != 0) {
-        logChannels.insert(LogChannel::Script);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script2)) != 0) {
-        logChannels.insert(LogChannel::Script2);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Script3)) != 0) {
-        logChannels.insert(LogChannel::Script3);
-    }
-    if ((logChannelsMask & static_cast<int>(LogChannel::Render)) != 0 || vars["renderdiag"].as<bool>()) {
-        logChannels.insert(LogChannel::Render);
-    }
-    options->logging.channels = std::move(logChannels);
 
     options->commandsFile = vars["commands-file"].as<std::string>();
+    options->workers = std::max(0, vars["workers"].as<int>());
     options->controlPort = vars["control-port"].as<int>();
     options->game.tickRate = vars["tickrate"].as<int>();
     if (options->game.tickRate < 1 || options->game.tickRate > 1000) {

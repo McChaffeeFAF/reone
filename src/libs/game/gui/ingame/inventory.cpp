@@ -123,10 +123,13 @@ void InventoryMenu::onGUILoaded() {
     }
 
     configureItemsListBox();
+    // The filter last chosen, in this session or an earlier one.
+    if (_backing) {
+        _filter = _backing->filter();
+    }
     configureFilterControls();
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
-        useK2ShellTitle(_controls.LBL_INV);
     }
     if (_controls.LB_DESCRIPTION) {
         _controls.LB_DESCRIPTION->setProtoMatchContent(true);
@@ -136,12 +139,10 @@ void InventoryMenu::onGUILoaded() {
         // A portrait hands control to its party member, whose stats and
         // equipped items the screen then shows.
         auto changeCharacter = [this](int member) {
-            if (!_backing) {
-                return;
+            if (_backing && changeCharacterByPortrait(member, [this](int at) { return _backing->changeCharacter(at); })) {
+                refreshPortraits();
+                refreshItems();
             }
-            _backing->changeCharacter(member);
-            refreshPortraits();
-            refreshItems();
         };
         _controls.BTN_CHANGE1->setOnClick([changeCharacter]() { changeCharacter(1); });
         _controls.BTN_CHANGE2->setOnClick([changeCharacter]() { changeCharacter(2); });
@@ -152,6 +153,17 @@ void InventoryMenu::onGUILoaded() {
             }
         }
     }
+}
+
+bool InventoryMenu::handle(const input::Event &event) {
+    if (isPartyKey(event)) {
+        if (changeCharacterOnPartyKey([this](int by) { return _backing && _backing->stepCharacter(by); })) {
+            refreshPortraits();
+            refreshItems();
+        }
+        return true;
+    }
+    return PresentationGUI::handle(event);
 }
 
 void InventoryMenu::configureItemsListBox() {
@@ -293,12 +305,13 @@ void InventoryMenu::advanceK1Filter() {
     setFilter(nextK1Filter(_filter));
 }
 
+// A filter button lists the items afresh, from the top, even for the filter
+// already shown.
 void InventoryMenu::setFilter(InventoryFilter filter) {
-    if (_filter == filter) {
-        updateFilterControls();
-        return;
-    }
     _filter = filter;
+    if (_backing) {
+        _backing->setFilter(filter);
+    }
     updateFilterControls();
     refreshItems();
 }
@@ -329,9 +342,16 @@ void InventoryMenu::updateFilterControls() {
 
 void InventoryMenu::setBacking(std::shared_ptr<IInventoryMenuBacking> backing) {
     _backing = std::move(backing);
+    if (_backing) {
+        _filter = _backing->filter();
+    }
     _view = {};
     _listedItems.clear();
-    if (_gui) { refreshPortraits(); refreshItems(); }
+    if (_gui) {
+        updateFilterControls();
+        refreshPortraits();
+        refreshItems();
+    }
 }
 
 void InventoryMenu::refreshItems(int selectedRow) {
@@ -434,7 +454,16 @@ void InventoryMenu::updateUseItemButton() {
     const bool usable = _selectedItemIdx >= 0 && _selectedItemIdx < static_cast<int>(_listedItems.size()) &&
                         _listedItems[_selectedItemIdx].activation == InventoryActivation::Use &&
                         !_view.itemUseCoolingDown;
-    _controls.BTN_USEITEM->setTextColor(usable ? _useItemTextColor : _disabledColor);
+    if (!isTSL()) {
+        _controls.BTN_USEITEM->setTextColor(usable ? _useItemTextColor : _disabledColor);
+        return;
+    }
+    // TSL's usable button is framed green and its text lights on hover; an
+    // unusable one has dark green text in a grey frame.
+    const glm::vec3 text = usable ? kTSLColorNewText : kTSLColorNewGreen;
+    _controls.BTN_USEITEM->setTextColor(text);
+    _controls.BTN_USEITEM->setSelectedTextColor(usable ? kTSLColorNewHighlight : text);
+    _controls.BTN_USEITEM->setBorderColor(usable ? kTSLColorNewGreen : kTSLColorDisabledText);
 }
 
 } // namespace game

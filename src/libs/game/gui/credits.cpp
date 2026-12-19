@@ -86,7 +86,7 @@ void CreditsGUI::onGUILoaded() {
     // The music plays as a sound effect, at the area-wide ambient priority
     // group's volume.
     if (!_musicResRef.empty()) {
-        _music = _services.audio.mixer.play(_services.resource.audioClips.get(_musicResRef), audio::AudioType::Sound, kAreaWideAmbientSoundGroup);
+        _music = _services.audio.mixer.playPending(_services.resource.audioClips.request(_musicResRef), audio::AudioType::Sound, kAreaWideAmbientSoundGroup);
     }
     showNextText();
 }
@@ -184,14 +184,18 @@ void CreditsGUI::render() {
         // before, unrounded.
         const float advance {lineUnit()};
         float top {static_cast<float>(_fading ? region[1] + (region[3] - textBlockHeight()) / 2 : region[1] - _scrollOffset)};
+        // The lines in view are drawn together, in as few draws as their
+        // glyphs allow.
         graphics::withScissorRect(graphics.context, {options.width, options.height}, region, [&]() {
+            _font->beginLines(glm::vec4(_textColor, _alpha));
             for (const auto &line : _lines) {
                 if (top + advance > region[1] && top < region[1] + region[3]) {
-                    glm::vec3 position {static_cast<float>(region[0] + region[2] / 2), top, 0.0f};
-                    _font->render(line, position, glm::vec4(_textColor, _alpha), TextGravity::CenterBottom, textScale());
+                    const glm::vec3 position {static_cast<float>(region[0] + region[2] / 2), top, 0.0f};
+                    _font->queueLine(line, position, TextGravity::CenterBottom, textScale());
                 }
                 top += advance;
             }
+            _font->finishLines();
         });
     });
 }

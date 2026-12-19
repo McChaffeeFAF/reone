@@ -365,6 +365,13 @@ void CastSpellAction::execute(std::shared_ptr<Action> self, Object &actor, float
         finish(actor);
         return;
     }
+    // A cast about to begin its round starts its partner's afresh. Hits the
+    // partner has still to land do so first, and may bring the caster down or
+    // leave it unable to cast.
+    if (creature && _target && !_started && !_item && !_fake && !_game.combat().ownsRound(*creature) &&
+        !_game.combat().landPartnerHits(*creature, *_target, *self)) {
+        return;
+    }
     std::optional<std::reference_wrapper<const CombatRound>> round;
     if (creature) {
         round = _game.combat().addAction(self, actor);
@@ -397,7 +404,7 @@ void CastSpellAction::execute(std::shared_ptr<Action> self, Object &actor, float
         if (_item) {
             setClearable(false);
         }
-        debug(str(boost::format("Spell started: actor=%u spell=%d") % actor.id() % static_cast<int>(_spell->type)), LogChannel::Combat);
+        debug(LogChannel::GameCombat, "Spell started: actor=%u spell=%d", actor.id(), static_cast<int>(_spell->type));
         if (creature) {
             creature->beginSpellActivity(static_cast<int>(_spell->type), _item.has_value());
             float pause = _spell->conjTime + _spell->castTime + _spell->catchTime;
@@ -409,7 +416,13 @@ void CastSpellAction::execute(std::shared_ptr<Action> self, Object &actor, float
             }
             // An item use holds a round it starts for as long as it lasts, without
             // holding the partner; a cast holds both for all three times.
-            _game.combat().beginCast(self, *creature, pause, _item.has_value(), _fake);
+            const float lead = _game.combat().takeLead(*creature);
+            _schedule.startEarlier(lead);
+            _game.combat().beginCast(self, *creature, pause, lead, _item.has_value(), _fake);
+            // The end of the partner's round may have cleared the cast.
+            if (isCompleted() || isCancelled()) {
+                return;
+            }
             _ownsMovementRestriction = !creature->movementLockedByAction();
             creature->setMovementType(Creature::MovementType::None);
             creature->setMovementRestricted(true);
@@ -438,9 +451,11 @@ void CastSpellAction::execute(std::shared_ptr<Action> self, Object &actor, float
         release(actor);
         return;
     }
+    case SpellSchedule::Effect:
     case SpellSchedule::Finish: {
-        // A caught cast ends as a failure: it spends no feat use and keeps its
-        // orientation lock and cast clip until the round pause poses its caster.
+        // The cast ends in the update its time runs out in. A caught cast ends
+        // as a failure: it spends no feat use and keeps its orientation lock
+        // and cast clip until the round pause poses its caster.
         const bool caught = !_item && _spell->catchTime > 0.0f;
         if (!caught && creature) {
             // Only normal cast completion owns the associated-feat debit. Neither
@@ -650,7 +665,7 @@ void CastSpellAction::releaseMovementRestriction(Object &caster) {
 
 void CastSpellAction::finish(Object &caster, bool keepCastHold) {
     if (!isCompleted()) {
-        debug(str(boost::format("Spell finished: actor=%u spell=%d committed=%d released=%d") % caster.id() % static_cast<int>(_spell->type) % _committed % _dispatched), LogChannel::Combat);
+        debug(LogChannel::GameCombat, "Spell finished: actor=%u spell=%d committed=%d released=%d", caster.id(), static_cast<int>(_spell->type), _committed, _dispatched);
     }
     auto *creature = dyn_cast<Creature>(&caster);
     // The cast lets go of the spell target it set; a finished item use also

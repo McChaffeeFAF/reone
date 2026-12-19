@@ -87,7 +87,9 @@ private:
     ExecutionState _savedState;
     bool _waiting {false};
     std::stringstream _logStream;
-    bool _logEnabled {false};
+    // Whether the running instruction is traced, decided as it starts so its
+    // operands, results and trace line agree.
+    bool _tracing {false};
 
     /**
      * The most recent routine call sites of this run, oldest first: per call

@@ -22,6 +22,7 @@
 #include "reone/graphics/types.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/exception/notfound.h"
+#include "reone/resource/exception/stalepreparation.h"
 #include "reone/resource/format/gffreader.h"
 #include "reone/resource/format/lytreader.h"
 #include "reone/resource/modulediscovery.h"
@@ -33,7 +34,9 @@
 #include "reone/resource/parser/gff/ifo.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/resources.h"
+#include "reone/system/clock.h"
 #include "reone/system/fileutil.h"
+#include "reone/system/jobs.h"
 #include "reone/system/logutil.h"
 #include "reone/system/stream/memoryinput.h"
 
@@ -107,8 +110,8 @@ void ResourceDirector::init() {
  * to rebuild the installation or to leave the save that is loaded.
  */
 void ResourceDirector::onModuleLoad(const std::string &name) {
-    commitModuleLoad(planModuleLoad(
-        name, _saveSession ? _saveSession->workingState() : nullptr));
+    commitModuleLoad(planModuleLoad(captureModulePlan(
+        name, _saveSession ? _saveSession->workingState() : nullptr)));
 }
 
 /**
@@ -152,20 +155,279 @@ std::shared_ptr<Gff> decodeModuleGff(
 
 } // namespace
 
+// The two forms a module can take in a saved state, the image first because
+// the policy ranks it first. One table serves both of its readers: the staging
+// that mounts the forms and the staleness check that compares them, so what is
+// mounted and what is compared cannot drift apart.
+struct SavedModuleForm {
+    ResType type;
+    ModuleArchiveFamily family;
+    const char *extension;
+};
+static constexpr std::array<SavedModuleForm, 2> kSavedModuleForms {{
+    {ResType::Rsv, ModuleArchiveFamily::SavedResourceImage, ".rsv"},
+    {ResType::Sav, ModuleArchiveFamily::SavedArchive, ".sav"},
+}};
+
+// The owners a module transition retires. A destination is prepared, and
+// later judged still current, as though they were already gone.
+static const std::set<ResourceOwner> kOutgoingModuleOwners {
+    ResourceOwner::ActiveModule,
+    ResourceOwner::ActiveModuleState};
+
+namespace {
+
+// A module prepared where it was asked for, by a director with no workers.
+class FinishedModulePreparation : public IModulePreparation {
+public:
+    template <class Prepare>
+    explicit FinishedModulePreparation(Prepare &&prepare) {
+        try {
+            _candidate = prepare();
+        } catch (...) {
+            _failure = std::current_exception();
+        }
+    }
+
+    std::unique_ptr<PreparedModuleLoad> poll() override {
+        if (_failure) {
+            std::rethrow_exception(_failure);
+        }
+        return std::move(_candidate);
+    }
+
+    std::unique_ptr<PreparedModuleLoad> wait() override { return poll(); }
+
+private:
+    std::unique_ptr<PreparedModuleLoad> _candidate;
+    std::exception_ptr _failure;
+};
+
+// How long the workers may have no room for a preparation, from when they
+// first refused it, before it fails.
+static constexpr uint64_t kMostMicrosWithoutRoom = 2000000;
+
+// A module prepared on a worker, from what was captured and nothing else, so
+// the reading and decoding are not the game thread's and its frames go on.
+class WorkerModulePreparation : public IModulePreparation {
+public:
+    using PreparationJob = JobOf<std::unique_ptr<PreparedModuleLoad>>;
+
+    using Prepare = std::function<std::unique_ptr<PreparedModuleLoad>()>;
+
+    WorkerModulePreparation(IJobService &jobs, IClock &clock, JobRequest request, std::string name, Prepare prepare) :
+        _jobs(jobs), _clock(clock), _request(std::move(request)), _name(std::move(name)), _prepare(std::move(prepare)) {
+        submit();
+    }
+
+    ~WorkerModulePreparation() override {
+        if (!_job->finished()) {
+            _jobs.cancel(_job);
+        }
+    }
+
+    // Asking never prepares the module where it is asked: a job refused for
+    // want of room is handed over again once there is some, until it has gone
+    // without for too long, and one the jobs will never take, because they
+    // have ended, fails at once. The module is given once, and nothing after
+    // it; a failure is given each time it is asked for.
+    std::unique_ptr<PreparedModuleLoad> poll() override {
+        if (_taken) {
+            return nullptr;
+        }
+        if (_failure) {
+            std::rethrow_exception(_failure);
+        }
+        switch (_job->state()) {
+        case JobState::Done:
+            _taken = true;
+            debug(LogChannel::Loading, "Module '%s' prepared on a worker in %d ms", _name,
+                  std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - _start)
+                      .count());
+            return std::move(_job->value());
+        case JobState::Failed:
+            std::rethrow_exception(_job->failure());
+        case JobState::Cancelled:
+            throw std::runtime_error("Preparing module '" + _name + "' was cancelled");
+        case JobState::Refused: {
+            const auto stats = _jobs.stats();
+            if (!stats.accepting || _clock.micros() - *_refusedAt >= kMostMicrosWithoutRoom) {
+                const char *reason = stats.accepting ? "the workers had no room for it" : "the workers have ended";
+                _failure = std::make_exception_ptr(std::runtime_error(
+                    "Preparing module '" + _name + "' was refused: " + reason));
+                std::rethrow_exception(_failure);
+            }
+            // Room seen here may be gone by the time the job reaches them:
+            // whether it is taken is theirs to say.
+            if (stats.room[static_cast<int>(JobPriority::Transition)]) {
+                submit();
+            }
+            return nullptr;
+        }
+        default:
+            return nullptr;
+        }
+    }
+
+    // A caller that waits needs the module: one the jobs refused is prepared
+    // where it is waited for. That uses up what was captured for it, so it
+    // is the handle's one outcome, module or failure, and the jobs are not
+    // offered it again.
+    std::unique_ptr<PreparedModuleLoad> wait() override {
+        if (!_taken && !_failure && _job->state() == JobState::Refused) {
+            debug(LogChannel::Loading,
+                  "Module '%s' prepared on the calling thread: the job was refused", _name);
+            try {
+                auto prepared = _prepare();
+                _taken = true;
+                return prepared;
+            } catch (...) {
+                _failure = std::current_exception();
+                throw;
+            }
+        }
+        if (!_taken && !_failure) {
+            _jobs.wait(_job);
+        }
+        return poll();
+    }
+
+private:
+    IJobService &_jobs;
+    IClock &_clock;
+    JobRequest _request;
+    std::shared_ptr<PreparationJob> _job;
+    std::string _name;
+    /** Prepares the module from what was captured, wherever it is run. */
+    Prepare _prepare;
+    std::chrono::steady_clock::time_point _start {std::chrono::steady_clock::now()};
+    /** When the jobs first refused it, by the clock; none while they have not. */
+    std::optional<uint64_t> _refusedAt;
+    bool _taken {false};
+    /** Terminal admission failure or exception from preparation on the calling thread. */
+    std::exception_ptr _failure;
+
+    void submit() {
+        _job = submitJob(_jobs, _request, [prepare = _prepare](const JobContext &) {
+            return prepare();
+        });
+        if (_job->state() == JobState::Refused && !_refusedAt) {
+            _refusedAt = _clock.micros();
+        }
+    }
+};
+
+} // namespace
+
+std::unique_ptr<IModulePreparation> IResourceDirector::beginModulePreparation(
+    const std::string &name,
+    std::shared_ptr<const SaveWorkingState> workingState) {
+    return std::make_unique<FinishedModulePreparation>([&]() {
+        return prepareModuleLoad(name, std::move(workingState));
+    });
+}
+
 std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareModuleLoad(
     const std::string &name,
     std::shared_ptr<const SaveWorkingState> workingState) {
-    auto candidate = planModuleLoad(name, std::move(workingState));
+    return beginModulePreparation(name, std::move(workingState))->wait();
+}
+
+std::unique_ptr<IModulePreparation> ResourceDirector::beginModulePreparation(
+    const std::string &name,
+    std::shared_ptr<const SaveWorkingState> workingState) {
+    auto captured = std::make_shared<ModulePreparationInput>(
+        captureModulePreparation(name, std::move(workingState)));
+    if (_jobs && _clock) {
+        JobRequest request;
+        request.name = "prepare " + name;
+        request.priority = JobPriority::Transition;
+        request.world = captured->view.catalogue;
+        return std::make_unique<WorkerModulePreparation>(*_jobs, *_clock, std::move(request), name, [captured]() {
+            return prepareCapturedModule(std::move(*captured));
+        });
+    }
+    return std::make_unique<FinishedModulePreparation>([&captured]() {
+        return prepareCapturedModule(std::move(*captured));
+    });
+}
+
+ModulePlanInput ResourceDirector::captureModulePlan(
+    const std::string &name,
+    std::shared_ptr<const SaveWorkingState> workingState) {
+    ModulePlanInput input;
+    input.name = name;
+    input.game = _gameId;
+    input.gamePath = _gamePath;
+    input.odysseyRoots = _odysseyRoots;
+    input.workingState = std::move(workingState);
+    input.moduleSaveTable = _twoDas.get(kModuleSaveTableName);
+    return input;
+}
+
+ModulePreparationInput ResourceDirector::captureModulePreparation(
+    const std::string &name,
+    std::shared_ptr<const SaveWorkingState> workingState) {
+    auto plan = captureModulePlan(name, std::move(workingState));
 
     // The candidate is inspected in a list of its own: the sources mounted
     // here, open as they are, without the outgoing module's, and the
     // candidate's on top. A lookup there sees globals and overrides plus the
     // candidate, never the outgoing module's generic module.ifo, and the list
     // the game reads from is not touched until the commit.
-    static const std::set<ResourceOwner> kOutgoingModuleOwners {
-        ResourceOwner::ActiveModule,
-        ResourceOwner::ActiveModuleState};
-    auto view = _resources.detached(kOutgoingModuleOwners);
+    return ModulePreparationInput(
+        std::move(plan),
+        _resources.detached(kOutgoingModuleOwners),
+        _resources.viewIdentity(kOutgoingModuleOwners));
+}
+
+bool ResourceDirector::sourcesChangedSince(const PreparedModuleLoad &candidate) const {
+    if (!candidate._identity ||
+        candidate._identity->view == _resources.viewIdentity(kOutgoingModuleOwners)) {
+        return false;
+    }
+    debug(LogChannel::Loading,
+          "Module '%s' was prepared with sources or replacements that have since changed",
+          candidate._moduleName);
+    return true;
+}
+
+bool ResourceDirector::isPreparationStale(
+    const PreparedModuleLoad &candidate,
+    const std::shared_ptr<const SaveWorkingState> &enteringWith) const {
+    if (!candidate._identity) {
+        return false;
+    }
+    if (sourcesChangedSince(candidate)) {
+        return true;
+    }
+    // Only the module's own saved forms reach its preparation, so a state
+    // that differs elsewhere, as it does after any module is left, changes
+    // nothing here.
+    const auto &preparedWith = candidate._identity->workingState;
+    if (preparedWith == enteringWith) {
+        return false;
+    }
+    static const SaveWorkingState kNoState;
+    const auto &before = preparedWith ? *preparedWith : kNoState;
+    const auto &now = enteringWith ? *enteringWith : kNoState;
+    for (const auto &form : kSavedModuleForms) {
+        if (!before.holdsSameEntry(now, ResourceId(candidate._moduleName, form.type))) {
+            debug(LogChannel::Loading,
+                  "Module '%s' was prepared with saved state that has since changed",
+                  candidate._moduleName);
+            return true;
+        }
+    }
+    return false;
+}
+
+std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareCapturedModule(
+    ModulePreparationInput input) {
+    auto candidate = planModuleLoad(input.plan);
+    auto &view = input.resources;
+    auto firstMount = view->mountToken();
     auto report = mountModuleLoad(*view, *candidate);
     if (report.outcome == ModuleLoadOutcome::Failed) {
         throw ResourceNotFoundException(
@@ -202,6 +464,10 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareModuleLoad(
     layoutReader.load(layoutStream);
 
     candidate->_structurallyValidated = true;
+    candidate->_mounts = view->mountsSince(firstMount);
+    candidate->_mountReport = std::move(report);
+    candidate->_identity = ModulePreparationIdentity {
+        std::move(input.view), input.plan.workingState};
     return candidate;
 }
 
@@ -209,6 +475,13 @@ void ResourceDirector::commitModuleLoad(
     std::unique_ptr<PreparedModuleLoad> candidate) {
     if (!candidate) {
         throw ValidationException("Prepared module load is missing");
+    }
+    // Refused before anything is retired, so the sources mounted now stay as
+    // they are.
+    if (sourcesChangedSince(*candidate)) {
+        throw StaleModulePreparationException(
+            "Module '" + candidate->_moduleName +
+            "' was prepared against sources that have since changed");
     }
 
     // Retiring the outgoing module's sources is what retires everything
@@ -219,6 +492,19 @@ void ResourceDirector::commitModuleLoad(
     _resources.clearOwner(ResourceOwner::ActiveModuleState);
 
     ResourceMountTransaction transaction(_resources);
+    if (candidate->_mounts) {
+        // Preparation opened these and read the module through them. They go
+        // into the game's list as they are, in the order they were mounted,
+        // so each lands where mounting it afresh would have put it and no
+        // archive is opened a second time.
+        for (auto &mount : *candidate->_mounts) {
+            _resources.adopt(std::move(mount));
+        }
+        candidate->_mounts.reset();
+        transaction.commit();
+        logModuleMount(*candidate, candidate->_mountReport);
+        return;
+    }
     auto report = mountModuleLoad(_resources, *candidate);
     if (report.outcome != ModuleLoadOutcome::Failed) {
         transaction.commit();
@@ -696,10 +982,6 @@ void ResourceDirector::loadGlobalResources() {
     loadLiveResources();
 }
 
-std::vector<ModuleSearchRoot> ResourceDirector::moduleSearchRoots() {
-    return resource::moduleSearchRoots(_gameId, _gamePath, _odysseyRoots);
-}
-
 /**
  * Offer the module's staged active state, when a save archive in scope holds
  * it.
@@ -711,20 +993,10 @@ std::vector<ModuleSearchRoot> ResourceDirector::moduleSearchRoots() {
 void ResourceDirector::addStagedModuleSources(const std::string &moduleRoot,
                                               const std::shared_ptr<const SaveWorkingState> &workingState,
                                               RuntimeModuleSourceIndex &index) {
-    struct Probe {
-        ResType type;
-        ModuleArchiveFamily family;
-        const char *extension;
-    };
-    static const std::array<Probe, 2> kProbes {{
-        {ResType::Rsv, ModuleArchiveFamily::SavedResourceImage, ".rsv"},
-        {ResType::Sav, ModuleArchiveFamily::SavedArchive, ".sav"},
-    }};
-
     if (!workingState) {
         return;
     }
-    for (const auto &probe : kProbes) {
+    for (const auto &probe : kSavedModuleForms) {
         auto id = ResourceId(moduleRoot, probe.type);
         if (!workingState->contains(id)) {
             continue;
@@ -748,10 +1020,9 @@ void ResourceDirector::addStagedModuleSources(const std::string &moduleRoot,
  * table does not describe - no table, no row, or no cell - is included in
  * saves and autosaves on every entry.
  */
-ModuleSaveRules ResourceDirector::moduleSaveRules(const std::string &module) {
+static ModuleSaveRules moduleSaveRulesIn(const TwoDA *table, const std::string &module) {
     ModuleSaveRules rules;
     rules.autosaveOnEnter = ModuleAutosave::Always;
-    auto table = _twoDas.get(kModuleSaveTableName);
     if (!table) {
         return rules;
     }
@@ -772,6 +1043,10 @@ ModuleSaveRules ResourceDirector::moduleSaveRules(const std::string &module) {
     return rules;
 }
 
+ModuleSaveRules ResourceDirector::moduleSaveRules(const std::string &module) {
+    return moduleSaveRulesIn(_twoDas.get(kModuleSaveTableName).get(), module);
+}
+
 std::vector<std::string> ResourceDirector::saveGroupModules(int group) {
     std::vector<std::string> modules;
     auto table = _twoDas.get(kModuleSaveTableName);
@@ -788,15 +1063,17 @@ std::vector<std::string> ResourceDirector::saveGroupModules(int group) {
 }
 
 std::unique_ptr<PreparedModuleLoad> ResourceDirector::planModuleLoad(
-    const std::string &name,
-    std::shared_ptr<const SaveWorkingState> workingState) {
-    auto discovered = discoverModuleSources(name, moduleSearchRoots());
+    const ModulePlanInput &input) {
+    const auto &name = input.name;
+    const auto &workingState = input.workingState;
+    auto discovered = discoverModuleSources(
+        name, resource::moduleSearchRoots(input.game, input.gamePath, input.odysseyRoots));
     if (discovered.nameRejection) {
         throw ResourceNotFoundException("Not a supported module name: " + name);
     }
 
     RuntimeModuleSourceIndex index;
-    for (auto &source : discoverRimsModuleAdjuncts(discovered.moduleRoot, _gamePath)) {
+    for (auto &source : discoverRimsModuleAdjuncts(discovered.moduleRoot, input.gamePath)) {
         index.add(RuntimeModuleSource {source.candidate, source.path});
     }
 
@@ -806,9 +1083,9 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::planModuleLoad(
     addStagedModuleSources(discovered.moduleRoot, workingState, index);
 
     ModulePolicyRequest request;
-    request.game = _gameId;
+    request.game = input.game;
     request.moduleName = discovered.moduleRoot;
-    request.includeInSave = moduleSaveRules(discovered.moduleRoot).includeInSave;
+    request.includeInSave = moduleSaveRulesIn(input.moduleSaveTable.get(), discovered.moduleRoot).includeInSave;
 
     auto inventory = index.inventory();
     // Saved mode is a property of the form the active table takes, not of the
@@ -845,16 +1122,15 @@ void ResourceDirector::logModuleMount(
     const PreparedModuleLoad &candidate,
     const ModuleMountReport &report) const {
     if (!candidate._plan.primary) {
-        warn("No primary source found for module '" + candidate._moduleName + "'");
+        warn("No primary source found for module '" + candidate._moduleName + "'", LogChannel::Loading);
     }
     if (report.requiredFailure) {
-        warn("Module '" + candidate._moduleName + "' had a required source fail to mount");
+        warn("Module '" + candidate._moduleName + "' had a required source fail to mount", LogChannel::Loading);
     }
     // Which source supplied a resource is not recoverable from the payload, so
     // record the sequence that was actually mounted.
     for (const auto &outcome : report.outcomes) {
-        debug(str(boost::format("Module source %s: %s") %
-                  (outcome.mounted ? "mounted" : "skipped") % outcome.sourceId));
+        debug(LogChannel::Loading, "Module source %s: %s", (outcome.mounted ? "mounted" : "skipped"), outcome.sourceId);
     }
 }
 

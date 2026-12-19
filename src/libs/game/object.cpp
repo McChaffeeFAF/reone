@@ -616,8 +616,7 @@ void Object::deserializeRuntimeState(
     if (gff.readDword(lastDamagerId, "LastDamager")) {
         _savedLastDamagerId = lastDamagerId;
     }
-    static const std::array<std::string_view, 9> referenceFields {
-        "AreaId",
+    static const std::array<std::string_view, 8> referenceFields {
         "CreatorId",
         "LastAttacker",
         "LastHostileActor",
@@ -1324,6 +1323,11 @@ std::optional<int> Object::actionGroup(const Action &action) const {
     return (*position)->groupId;
 }
 
+bool Object::hasActionsBehind(const Action &action) const {
+    const auto position = findActionNode(action);
+    return position != _actions.nodes.end() && std::next(position) != _actions.nodes.end();
+}
+
 void Object::removeActionsBehind(const Action &action, const std::function<bool(const Action &)> &matches) {
     auto &nodes = _actions.nodes;
     auto position = std::find_if(nodes.begin(), nodes.end(),
@@ -1548,9 +1552,17 @@ bool Object::executeActions(float dt) {
         }
         return false;
     }
+    auto *creature = dyn_cast<Creature>(this);
+    // The round dispatcher, once it heads the queue, hands what is due on to
+    // run now, ahead of it.
+    if (creature) {
+        _game.combat().dispatchDue(*creature);
+        if (!isRuntimeLive() || _actions.nodes.empty()) {
+            return false;
+        }
+    }
     auto node = _actions.nodes.front();
     auto action = node->action;
-    auto *creature = dyn_cast<Creature>(this);
     if (creature && _game.combat().blocksOwnerActions(*creature)) {
         return false;
     }
@@ -1613,14 +1625,8 @@ bool Object::executeActions(float dt) {
     }
 }
 
-bool Object::hasUserActionsPending(const Action *excluded) const {
-    // TODO: must only work during combat
-    for (const auto &action : _actions) {
-        if (action.get() != excluded && action->isUserAction()) {
-            return true;
-        }
-    }
-    return false;
+bool Object::hasUserActionsPending() const {
+    return _game.combat().hasPlayerOrder(*this);
 }
 
 int Object::currentScriptAction() const {
@@ -2431,6 +2437,9 @@ void Object::startStuntMode() {
     if (_sceneNode) {
         _sceneNode->setLocalTransform(glm::mat4(1.0f));
         _sceneNode->setCullingEnabled(false);
+        if (_sceneNode->type() == SceneNodeType::Model) {
+            std::static_pointer_cast<ModelSceneNode>(_sceneNode)->skipTransitions();
+        }
     }
     snapPresentation();
     _stunt = true;
@@ -2443,6 +2452,9 @@ void Object::stopStuntMode() {
     if (_sceneNode) {
         _sceneNode->setLocalTransform(_transform);
         _sceneNode->setCullingEnabled(true);
+        if (_sceneNode->type() == SceneNodeType::Model) {
+            std::static_pointer_cast<ModelSceneNode>(_sceneNode)->skipTransitions();
+        }
     }
     snapPresentation();
     _stunt = false;

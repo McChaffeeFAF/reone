@@ -556,6 +556,8 @@ public:
     bool addActionBefore(const Action &parent, std::shared_ptr<Action> action);
     /** The group of \p action's node, the one running it first; none when it is not queued. */
     std::optional<int> actionGroup(const Action &action) const;
+    /** Whether anything is queued behind \p action; false when it is not queued. */
+    bool hasActionsBehind(const Action &action) const;
     /** Drops the actions queued directly behind one, while they match. */
     void removeActionsBehind(const Action &action, const std::function<bool(const Action &)> &matches);
     /**
@@ -590,7 +592,8 @@ public:
     /** Posts action as a module timed event that runs as this object when due. */
     void delayAction(std::shared_ptr<Action> action, float seconds);
 
-    bool hasUserActionsPending(const Action *excluded = nullptr) const;
+    /** An attack, power or item use the player ordered waits on the object's round or is under way. */
+    bool hasUserActionsPending() const;
 
     std::shared_ptr<Action> getCurrentAction() const;
 

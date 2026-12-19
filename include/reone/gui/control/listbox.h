@@ -86,10 +86,30 @@ public:
     /** Change a row's on state without rebuilding the list. */
     void setItemOn(int index, bool on) { _items.at(static_cast<size_t>(index)).on = on; }
     void addItem(Item &&item);
+    /**
+     * The row at \p index takes \p border as its border colour and \p text as
+     * its text colour; none gives it the prototype's back.
+     */
+    void setItemColors(int index, std::optional<glm::vec3> border, std::optional<glm::vec3> text) {
+        auto &item = _items.at(static_cast<size_t>(index));
+        item.borderColor = border;
+        item.textColor = text;
+    }
     /** The row at \p index shows the prototype's frames again. */
     void clearItemFrameStyle(int index) {
         auto &item = _items.at(static_cast<size_t>(index));
         item.frameColor.reset();
+        item.frameAlpha.reset();
+    }
+    /**
+     * A row's text, border and hilight take the prototype's colours again, and
+     * its frames the prototype's opacity; its frame and icon text colours stay.
+     */
+    void clearItemColors(int index) {
+        auto &item = _items.at(static_cast<size_t>(index));
+        item.textColor.reset();
+        item.borderColor.reset();
+        item.hilightColor.reset();
         item.frameAlpha.reset();
     }
     /**
@@ -170,6 +190,11 @@ public:
     void setExtent(Extent extent) override;
     void setExtentHeight(int height) override;
     void setSelectionMode(SelectionMode mode);
+    /**
+     * In OnClick mode, a release over a row after a press on one clicks the
+     * selected row, as button rows do; otherwise only a double click does.
+     */
+    void setClickOnRelease(bool click) { _clickOnRelease = click; }
     /** Selects the row, or none for an index out of range; the selected row is scrolled into view. */
     void setSelectedItemIndex(int index);
     /**
@@ -236,6 +261,32 @@ public:
     /** Whether each row is as high as its text. Off unless set. */
     void setProtoMatchContent(bool match);
     /**
+     * Whether a row matched to its content (setProtoMatchContent) is as high
+     * as its text's ideal height (Control::idealTextHeight) and its
+     * prototype's hilight on both sides. Off unless set.
+     */
+    void setProtoMatchContentFramed(bool framed);
+    /**
+     * Whether a row as high as its text that is scrolled into view from below
+     * the rows shown (scrollToItem), as selecting it does, is laid with its
+     * bottom the padding above the room's bottom, those before it that fit
+     * whole stacked above it. The rows are laid from the room's top again,
+     * from the first whole row, when the list next scrolls or its selection
+     * moves. Off unless set: the rows shown are laid from the room's top.
+     */
+    void setBottomAnchoring(bool anchoring) { _bottomAnchoring = anchoring; }
+    /**
+     * Whether a row the room's top or bottom edge cuts is drawn too, clipped
+     * to the room; a press where it shows selects it, scrolling it into
+     * view. Off unless set: only whole rows are drawn.
+     */
+    void setPartRowsDrawn(bool drawn) { _partRowsDrawn = drawn; }
+    /**
+     * Whether a selected row's text keeps the row's colour rather than
+     * taking the colour a selected control's text takes. Off unless set.
+     */
+    void setSelectedTextKept(bool kept) { _selectedTextKept = kept; }
+    /**
      * Sets the rows' height as authored, in place of the prototype's: the
      * rows are \p height tall at the list's density, now and after every
      * layout.
@@ -259,10 +310,18 @@ public:
      * their size at the rows' density, rather than stretched over them.
      */
     void setIconsCentred(bool centred);
+    /**
+     * Sets whether the rows of an image-button prototype keep a square for
+     * an icon at their left (ImageButton::setIconSquare). Kept unless set
+     * otherwise.
+     */
+    void setIconSquares(bool squares);
     void scrollToBottom();
     /**
      * Scroll the least that brings row \p index into view: up to it when it
-     * is above the visible rows, or down until it is the last visible row.
+     * is above the visible rows, or down until it is the last visible row,
+     * laid from the room's bottom in a list that anchors rows there
+     * (setBottomAnchoring).
      */
     void scrollToItem(int index);
     /**
@@ -342,11 +401,19 @@ public:
     void shareProtoItem(ListBox &list);
     Control &scrollBar() const { return *_scrollBar; }
     std::shared_ptr<Control> scrollBarOrNull() const { return _scrollBar; }
+    /** Whether the layout puts the scroll bar on the list's left. */
+    bool hasLeftScrollBar() const { return _leftScrollBar; }
     int selectedItemIndex() const { return _selectedItemIndex; }
 
     // Event listeners
 
     void setOnItemClick(std::function<void(const std::string &)> fn) { _onItemClick = std::move(fn); }
+    /**
+     * Called with the row's index as another row is selected, by the pointer,
+     * the keys or the code, or -1 as the selection is dropped by index.
+     * Clearing the rows or the selection does not call it.
+     */
+    void setOnSelectedItemChanged(std::function<void(int)> fn) { _onSelectedItemChanged = std::move(fn); }
     void setOnItemDoubleClick(std::function<void(const std::string &)> fn) { _onItemDoubleClick = std::move(fn); }
 
     // END Event listeners
@@ -358,6 +425,7 @@ private:
     ImageButton *imageButtonProto() const;
 
     SelectionMode _selectionMode {SelectionMode::OnHover};
+    bool _clickOnRelease {false};
     std::shared_ptr<Control> _protoItem;
     bool _iconFrameHilightPulsing {false};
     std::shared_ptr<Control> _scrollBar;
@@ -385,6 +453,12 @@ private:
     bool _scrollBarDrawn {true};     /**< see setScrollBarDrawn */
     bool _overflowing {false};       /**< the rows need more room than the list has */
     bool _renderItemIconsForButtonProto {false};
+    bool _protoMatchContentFramed {false}; /**< see setProtoMatchContentFramed */
+    bool _bottomAnchoring {false};         /**< see setBottomAnchoring */
+    bool _partRowsDrawn {false};           /**< see setPartRowsDrawn */
+    bool _selectedTextKept {false};        /**< see setSelectedTextKept */
+    /** The row laid from the room's bottom (setBottomAnchoring); -1 while the rows are laid from its top. */
+    int _anchoredItemIndex {-1};
     /** The font of the text beside the rows' icons drawn through a button prototype, as named; none for the prototype's. */
     std::string _iconTextBaseFont;
     /** That font in the variant the GUI's font size picks. */
@@ -414,6 +488,7 @@ private:
 
     std::function<void(const std::string &)> _onItemClick;
     std::function<void(const std::string &)> _onItemDoubleClick;
+    std::function<void(int)> _onSelectedItemChanged;
 
     // END Event listeners
 
@@ -424,6 +499,8 @@ private:
     /** Picks the variant of the icon text's named font the GUI's font size picks (setIconTextFont). */
     void resolveIconTextFont();
     int getInnerHeight() const;
+    /** How far below the prototype's place the first row shown is drawn: 0 unless the rows are laid from the room's bottom. */
+    float getFirstRowY() const;
     /** A row's height and the padding, at the rows' density, before the rows share the room left. */
     float getItemPitch(const Item &item) const;
     /** The prototype's authored height and the padding, at the rows' density. */

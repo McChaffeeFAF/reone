@@ -20,6 +20,7 @@
 #include <array>
 #include <optional>
 
+#include "reone/graphics/imagequad.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/types.h"
 #include "reone/input/event.h"
@@ -202,6 +203,14 @@ public:
         glm::vec3 color {1.0f};
         /** The colour while the control is selected; unset, the hilight's. */
         std::optional<glm::vec3> selectedColor;
+        /** While the control is selected the text keeps its colour, until a selected text colour is set. */
+        bool hilightKeepsColor {false};
+        /**
+         * The selected colour is the GUI's for the control's type
+         * (IGUI::setActiveTextColor). Setting the hilight's colour then leaves
+         * it; setting the selected text colour replaces it.
+         */
+        bool selectedColorByType {false};
         TextAlign align {TextAlign::CenterCenter};
         float opacity {1.0f};
         /** The text is drawn at the GUI's pulsing alpha. */
@@ -211,6 +220,18 @@ public:
          * alpha; deselecting the control stops the text's pulse.
          */
         bool hilightPulsing {false};
+        /**
+         * The text is outlined by black copies of itself on each diagonal
+         * (graphics::kTextOutlineCorners), at its alpha, drawn under the
+         * control's border and fill.
+         */
+        bool outlined {false};
+    };
+
+    /** What the text takes while the control is selected: its selected colour, or its own colour kept. */
+    struct SelectedText {
+        std::optional<glm::vec3> color;
+        bool keepsColor {false};
     };
 
     /**
@@ -325,6 +346,11 @@ public:
      * it by; 0 for a control without a border.
      */
     int borderDimension() const;
+    /**
+     * The measure of the control's hilight down, as borderDimension's of its
+     * border; 0 for a control without a hilight.
+     */
+    int hilightDimension() const;
     /** The part two areas share; an empty area where they do not meet. */
     static Extent intersection(const Extent &a, const Extent &b);
     const Border &hilight() const { return *_hilight; }
@@ -347,6 +373,12 @@ public:
      * control without a font.
      */
     int textBlockHeight(int lineCount) const;
+    /**
+     * The height \p lineCount lines of the control's text want: their block
+     * height, and a pixel more, at the control's text scale, for a font under
+     * 16 pixels high; 0 for a control without a font.
+     */
+    int idealTextHeight(int lineCount) const;
     /**
      * The control's text line unit: how far apart its lines are drawn, at
      * its text scale, rounded; 0 for a control without a font.
@@ -375,6 +407,8 @@ public:
     void setBorderColor(glm::vec3 color);
     /** Sets the opacity every piece of the border is drawn with. */
     void setBorderAlpha(float alpha);
+    /** Sets the opacity every piece of the hilight is drawn with. */
+    void setHilightAlpha(float alpha);
     void setBorderColorOverride(glm::vec3 color);
     void setDisabled(bool disabled);
     /** Sets whether the control takes the keyboard when the pointer comes onto it. */
@@ -392,7 +426,10 @@ public:
     void setSelectedOnHover(bool selectedOnHover) { _selectedOnHover = selectedOnHover; }
     void setHeight(int height);
     void setHilight(Border hilight);
-    /** The hilight and the text take \p color while the control is selected. */
+    /**
+     * The hilight takes \p color while the control is selected, and so does
+     * the text, unless its selected colour is its type's.
+     */
     void setHilightColor(glm::vec3 color);
     /** Sets the hilight's fill to the art named \p resRef, a fill even when that art is missing; an empty name takes the fill away. */
     void setHilightFill(std::string resRef);
@@ -404,6 +441,13 @@ public:
     void setHilightOverBorder(bool enabled) { _hilightOverBorder = enabled; }
     void setPadding(int padding);
     void setSceneName(std::string name);
+    /**
+     * Draws the control's scene at \p size, in the GUI's units, and shows it
+     * stretched over the control; none draws it at the control's size. A
+     * view whose size changes draws at one size, so its scene's render
+     * targets are not made again.
+     */
+    void setSceneRenderSize(std::optional<glm::ivec2> size) { _sceneRenderSize = std::move(size); }
     /** Sets the text the tooltip shows while the pointer rests on the control; empty for none. */
     void setTooltip(std::string text) { _tooltip = std::move(text); }
     void setText(Text text);
@@ -414,14 +458,24 @@ public:
      * none the hilight's colour.
      */
     void setSelectedTextColor(std::optional<glm::vec3> color);
+    SelectedText selectedText() const { return SelectedText {_text.selectedColor, _text.hilightKeepsColor}; }
+    /** Puts back what selectedText gave. */
+    void setSelectedText(const SelectedText &selected) {
+        _text.selectedColor = selected.color;
+        _text.hilightKeepsColor = selected.keepsColor;
+    }
     /** Sets whether the text is drawn at the GUI's pulsing alpha. */
     void setTextPulsing(bool pulsing) { _text.pulsing = pulsing; }
+    /** Sets whether the text is drawn at the GUI's pulsing alpha while the control is selected, as a button's is. */
+    void setSelectedTextPulsing(bool pulsing) { _text.hilightPulsing = pulsing; }
     /** The hilight's frame and fill pulse, as chosen; a control without a hilight is left alone. */
     void setHilightPulsing(bool frame, bool fill);
     /** The border's frame and fill pulse, as chosen; a control without a border is left alone. */
     void setBorderPulsing(bool frame, bool fill);
     /** Sets the alpha the text is drawn with. */
     void setTextOpacity(float opacity) { _text.opacity = opacity; }
+    /** Sets whether the text is outlined in black (Text::outlined). */
+    void setTextOutlined(bool outlined) { _text.outlined = outlined; }
     void setTextMessage(std::string text);
     /** Sets the font the text is named in; it shows the variant the GUI's font size picks. */
     void setTextFont(std::string baseFont);
@@ -482,7 +536,7 @@ public:
      * over the control clicks it.
      *
      * @param over whether the pointer is over the control
-     * @param clicks the number of clicks the release ends
+     * @param clicks 2 when the release ends a double click, 1 otherwise
      * @return whether the release clicks the control
      */
     virtual bool handleMouseUp(int x, int y, bool over, int clicks) { return over; }
@@ -493,6 +547,15 @@ public:
     virtual bool handlePadDirection(input::NavigateAction direction) { return false; }
     /** Accept pressed on a gamepad: by default a click in the middle of the control. */
     virtual bool handlePadAccept();
+    /**
+     * A right click on this control: the right button pressed and released
+     * over it.
+     *
+     * @return whether the control takes right clicks
+     */
+    bool handleRightClick();
+    /** The dragged control was released, which drops it rather than clicking it. */
+    void handleDrop();
 
     // END User input
 
@@ -501,6 +564,11 @@ public:
     void setOnClick(std::function<void()> fn) { _onClick = std::move(fn); }
     void setOnSelectionChanged(std::function<void(bool)> fn) { _onSelectedChanged = std::move(fn); }
     void setOnMouseWheel(std::function<void(int, int)> fn) { _onMouseWheel = std::move(fn); }
+    /** Called on a right click; a control without one takes no right press. */
+    void setOnRightClick(std::function<void()> fn) { _onRightClick = std::move(fn); }
+    bool takesRightClick() const { return static_cast<bool>(_onRightClick); }
+    /** Called when the dragged control is released, wherever the pointer is. */
+    void setOnDrop(std::function<void()> fn) { _onDrop = std::move(fn); }
     /**
      * Sets how the owner of this control places it again each time the GUI
      * lays its controls out again, once the layout is done: a control the
@@ -509,6 +577,17 @@ public:
     void setOnLayoutRefreshed(std::function<void()> fn) { _onLayoutRefreshed = std::move(fn); }
 
     // END Event listeners
+
+    /**
+     * Whether the control can be dragged: pressed and moved far enough, it
+     * is drawn under the pointer, with the controls carried with it, until
+     * the release drops it (setOnDrop) instead of clicking it.
+     */
+    bool isDraggable() const { return _draggable; }
+    void setDraggable(bool draggable) { _draggable = draggable; }
+    /** The controls drawn with this one while it is dragged, such as its text. */
+    const std::vector<std::reference_wrapper<Control>> &dragCarried() const { return _dragCarried; }
+    void setDragCarried(std::vector<std::reference_wrapper<Control>> carried) { _dragCarried = std::move(carried); }
 
     /** The GUI laid its controls out again; the owner places this control again. */
     void handleLayoutRefreshed() {
@@ -546,6 +625,7 @@ protected:
     std::shared_ptr<Border> _hilight;
     Text _text;
     std::string _sceneName;
+    std::optional<glm::ivec2> _sceneRenderSize;
     /** The text the tooltip shows for the control; empty for none. */
     std::string _tooltip;
     int _padding {0};
@@ -573,6 +653,9 @@ protected:
 
     std::vector<std::reference_wrapper<Control>> _children;
 
+    bool _draggable {false};
+    std::vector<std::reference_wrapper<Control>> _dragCarried;
+
     // Services
 
     graphics::GraphicsServices &_graphicsSvc;
@@ -586,6 +669,8 @@ protected:
     std::function<void()> _onClick;
     std::function<void(bool)> _onSelectedChanged;
     std::function<void(int, int)> _onMouseWheel;
+    std::function<void()> _onRightClick;
+    std::function<void()> _onDrop;
     std::function<void()> _onLayoutRefreshed;
 
     // END Event listeners
@@ -622,6 +707,32 @@ protected:
                       bool pulsing = false,
                       const std::optional<glm::vec3> &color = std::nullopt);
 
+    /** Quads of one art, colour, alpha mode and frame, drawn in one call; without art, plain quads. */
+    struct ImageBatch {
+        graphics::Texture *texture {nullptr};
+        glm::vec4 color {1.0f};
+        /** Whether the art is drawn with its alpha sharpened (ImageAlphaMode::Sharpen). */
+        bool sharpen {false};
+        int frame {0};
+        std::vector<graphics::ImageQuad> quads;
+    };
+    /** The batches of a border, in the order renderBorder draws them. */
+    struct BorderBatches {
+        ImageBatch corners;
+        ImageBatch edges;
+        ImageBatch fill;
+    };
+
+    /** What renderBorder draws for the same arguments, without drawing it. */
+    BorderBatches borderBatches(const Border &border,
+                                const glm::ivec2 &offset,
+                                const glm::ivec2 &size,
+                                BorderRenderPart part = BorderRenderPart::All,
+                                bool pulsing = false,
+                                const std::optional<glm::vec3> &color = std::nullopt) const;
+    /** Draws \p batch, unless it has no quads. */
+    static void drawImageBatch(const ImageBatch &batch, scene::IRenderPass &pass);
+
     /**
      * The size of frame or fill art at the frame's scale: the whole image,
      * however many frames it is cut into; 0 for missing art.
@@ -648,6 +759,13 @@ protected:
                     const glm::ivec2 &offset,
                     const glm::ivec2 &size,
                     scene::IRenderPass &pass);
+    /** The colour and alpha the text is drawn in now: lit, pulsing or plain. */
+    glm::vec4 shownTextColor() const;
+    /**
+     * Queues the lines of text the area shows on the font's block of lines
+     * begun (graphics::Font::beginLines), placed as renderText places them.
+     */
+    void queueText(const std::vector<std::string> &lines, const glm::ivec2 &offset, const glm::ivec2 &size);
 
     virtual const glm::vec3 &getBorderColor() const;
 

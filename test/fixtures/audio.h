@@ -22,27 +22,28 @@
 #include "reone/audio/clip.h"
 #include "reone/audio/context.h"
 #include "reone/audio/di/services.h"
-#include "reone/audio/format/mp3reader.h"
+#include "reone/audio/decoder.h"
+#include "reone/audio/format/mp3decoder.h"
 #include "reone/audio/mixer.h"
 
 namespace reone {
 
 namespace audio {
 
-class MockMp3Reader : public Mp3Reader {
+class MockAudioDecoder : public IAudioDecoder, boost::noncopyable {
 public:
-    MockMp3Reader();
-    ~MockMp3Reader();
+    MockAudioDecoder();
+    ~MockAudioDecoder() override;
 
-    MOCK_METHOD(void, load, (IInputStream & stream), (override));
+    MOCK_METHOD(std::optional<AudioClip::Frame>, decode, (), (override));
 };
 
-class MockMp3ReaderFactory : public IMp3ReaderFactory, boost::noncopyable {
+class MockMp3DecoderFactory : public IMp3DecoderFactory, boost::noncopyable {
 public:
-    MockMp3ReaderFactory();
-    ~MockMp3ReaderFactory();
+    MockMp3DecoderFactory();
+    ~MockMp3DecoderFactory() override;
 
-    MOCK_METHOD(std::shared_ptr<Mp3Reader>, create, (), (override));
+    MOCK_METHOD(std::unique_ptr<IAudioDecoder>, create, (ByteBuffer data), (override));
 };
 
 class MockContext : public IContext, boost::noncopyable {
@@ -57,6 +58,7 @@ public:
     MOCK_METHOD(void, setListenerOrientation, (glm::vec3, glm::vec3), (override));
     MOCK_METHOD(void, setListenerGain, (float), (override));
     MOCK_METHOD(void, setEnvironment, (Environment), (override));
+    MOCK_METHOD(void, setReverbOn, (bool), (override));
     MOCK_METHOD(void, setReverbSend, (AudioSource &, float), (override));
     MOCK_METHOD(bool, rendersObstruction, (), (const, override));
     MOCK_METHOD(void, setObstruction, (AudioSource &, float), (override));
@@ -75,6 +77,14 @@ bool openTestContext(Context &context);
 /** A short silent mono clip, for a source a test plays without listening to it. */
 std::shared_ptr<AudioClip> silentClip();
 
+/** A clip being decoded, whose decoding the test ends when it likes. */
+class TestPendingClip : public IPendingClip {
+public:
+    std::optional<std::shared_ptr<AudioClip>> poll() override { return result; }
+
+    std::optional<std::shared_ptr<AudioClip>> result;
+};
+
 class MockAudioMixer : public IAudioMixer, boost::noncopyable {
 public:
     MockAudioMixer();
@@ -90,7 +100,7 @@ public:
     MOCK_METHOD(void, setStreamedGroups, (std::set<int>), (override));
     MOCK_METHOD(void, setDryGroups, (std::set<int>), (override));
     MOCK_METHOD(void, setRoomReverb, (bool), (override));
-    MOCK_METHOD(void, setReverbEnabled, (bool), (override));
+    MOCK_METHOD(void, setEffectsOn, (bool), (override));
     MOCK_METHOD(void, setObstructionTest, (ObstructionTest), (override));
     MOCK_METHOD(void, invalidateObstruction, (), (override));
     MOCK_METHOD(void, setAmbientGroups, (std::set<int>), (override));
@@ -103,6 +113,7 @@ public:
     MOCK_METHOD(void, setMusicVolume, (float), (override));
     MOCK_METHOD(void, setDucked, (bool, const std::set<int> &), (override));
     MOCK_METHOD(std::shared_ptr<AudioSource>, play, (std::shared_ptr<AudioClip>, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>), (override));
+    MOCK_METHOD(std::shared_ptr<AudioSource>, playPending, (std::shared_ptr<IPendingClip>, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>), (override));
 };
 
 class TestAudioModule : boost::noncopyable {

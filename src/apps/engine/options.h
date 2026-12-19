@@ -21,26 +21,35 @@
 #include "reone/game/dedicated.h"
 #include "reone/game/options.h"
 #include "reone/graphics/options.h"
-#include "reone/system/types.h"
+#include "reone/system/logspec.h"
 
 namespace reone {
 
-struct Options {
-    struct Logging {
-        LogSeverity severity {LogSeverity::Info};
-        std::set<LogChannel> channels {LogChannel::Global, LogChannel::Render};
-    };
+struct LoggingOptions {
+    LogSpec spec;
+    // The least severe level whose lines carry a backtrace.
+    LogSeverity backtraceSeverity {LogSeverity::Error};
+    // Why parts of the logging options were skipped, each a line to log once
+    // the logger starts.
+    std::vector<std::string> warnings;
+};
 
+struct Options {
     game::GameOptions game;
     graphics::GraphicsOptions graphics;
     audio::AudioOptions audio;
 
-    Logging logging;
+    LoggingOptions logging;
 
     /**
      * Execute console commands from a file at startup.
      */
     std::string commandsFile;
+
+    /**
+     * Background worker threads. Zero picks a number from the hardware.
+     */
+    int workers {0};
 
     /**
      * Accept console commands on 127.0.0.1 at this TCP port. 0 disables.

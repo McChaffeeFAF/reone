@@ -44,7 +44,9 @@ enum class ModelUsage {
     Door,
     Equipment,
     Projectile,
-    Camera
+    Camera,
+    /** What a swoop race puts in the scene: a bike, its cockpit, a pad, an obstacle. */
+    Minigame
 };
 
 struct AnimationFlags {
@@ -69,14 +71,22 @@ struct AnimationFlags {
     static constexpr int external = 0x40; /**< an animation of another model, such as a stunt clip, rather than of this model's chain */
 
     /**
+     * Once finished, a blended animation holds its last pose until another
+     * replaces it, rather than being let go. (upstream)
+     */
+    static constexpr int hold = 0x80;
+
+    /**
      * Overlay only: this animation starts a new set of overlays. The base
      * channels of the earlier set are dropped even when they were overlays
      * too (otherwise overlays only ever pile up); the same clip, unsynced,
      * goes on from where it was. A creature talking while it walks or runs
      * plays its body clip with this, so the gait it stopped does not go on
      * looping, footsteps and all, under the next line (alpha-0.4.5 Trask).
+     * (Ours; moved from 0x80 to make room for upstream's hold. Co-op sends
+     * these flags as u16 animFlags.)
      */
-    static constexpr int newOverlaySet = 0x80;
+    static constexpr int newOverlaySet = 0x100;
 
     static constexpr int loopOverlay = loop | overlay;
     static constexpr int loopBlend = loop | blend;

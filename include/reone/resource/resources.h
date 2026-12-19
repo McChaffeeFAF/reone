@@ -38,7 +38,10 @@ struct ResourceContainerPair {
     std::optional<ResourceSourceBucket> bucket;
     ResourceSourceForm form;
     std::filesystem::path path;
+    /// Names the mount, in every list that holds it.
     ResourceMountToken sequence {0};
+    /// When this list took it in.
+    ResourceMountToken entered {0};
 };
 
 using ResourceContainerList = ResourceSourceList<ResourceContainerPair>;
@@ -82,7 +85,8 @@ public:
     /// rollbackTo by hand.
     virtual ResourceMountToken mountToken() const = 0;
 
-    /// Retire every source mounted at or after the token, whatever its owner.
+    /// Retire every source that entered this list at or after the token,
+    /// whatever its owner.
     virtual void rollbackTo(ResourceMountToken token) = 0;
 
     virtual void addEXE(const std::filesystem::path &path,
@@ -141,6 +145,30 @@ public:
      * module being left stays mounted here.
      */
     virtual std::unique_ptr<IResources> detached(const std::set<ResourceOwner> &excludedOwners) const = 0;
+
+    /**
+     * What lookups through this list rest on when the excluded owners'
+     * sources are passed over. Something prepared from a detached list is
+     * still good for this one while this stays what it was when the list was
+     * detached.
+     */
+    virtual ResourceViewIdentity viewIdentity(const std::set<ResourceOwner> &excludedOwners) const = 0;
+
+    /**
+     * The sources that entered this list at or after the token, in the order
+     * they entered, each with the container it reads through.
+     */
+    virtual std::vector<ResourceContainerPair> mountsSince(ResourceMountToken token) const = 0;
+    /**
+     * Mounts a source another list has already opened, under the owner and in
+     * the bucket it has there; the container is shared, not opened again. It
+     * is the same mount, so lookups it answers report the source they
+     * reported there. It enters this list at the next token, so a rollback to
+     * a token read before it was adopted takes it back out. Adopting what
+     * mountsSince gave, in that order, leaves the sources ranked as they were
+     * in the list they came from.
+     */
+    virtual void adopt(ResourceContainerPair mount) = 0;
 };
 
 class Resources : public IResources, boost::noncopyable {
@@ -206,6 +234,14 @@ public:
     std::optional<ResourceSourceRef> locate(const ResourceId &id) const override;
     std::vector<ResourceSourceRef> explain(const ResourceId &id) const override;
     std::uint64_t generation() const override { return _containers.generation(); }
+    ResourceViewIdentity viewIdentity(const std::set<ResourceOwner> &excludedOwners) const override {
+        return ResourceViewIdentity {_containers.catalogue(), _containers.mounts(excludedOwners), 0};
+    }
+
+    std::vector<ResourceContainerPair> mountsSince(ResourceMountToken token) const override;
+    void adopt(ResourceContainerPair mount) override {
+        _containers.adopt(std::move(mount));
+    }
 
     const ResourceContainerList &containers() const { return _containers; }
 

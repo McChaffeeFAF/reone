@@ -21,6 +21,8 @@
 #include <cstring>
 #include <limits>
 
+#include <boost/core/bit.hpp>
+
 #include "reone/system/exception/validation.h"
 #include "reone/system/logutil.h"
 
@@ -117,11 +119,11 @@ Gff::Field GffReader::readField(int idx) {
         break;
     }
     case Gff::FieldType::Float:
-        memcpy(&field.floatValue, &dataOrDataOffset, sizeof(float));
+        field.floatValue = boost::core::bit_cast<float>(dataOrDataOffset);
         break;
     case Gff::FieldType::Double: {
         uint64_t tmp = readQWordFieldData(dataOrDataOffset);
-        memcpy(&field.doubleValue, &tmp, sizeof(tmp));
+        field.doubleValue = boost::core::bit_cast<double>(tmp);
         break;
     }
     case Gff::FieldType::CExoString:
@@ -156,14 +158,13 @@ Gff::Field GffReader::readField(int idx) {
         break;
     }
     case Gff::FieldType::Orientation: {
-        ByteBuffer data(readByteBufferFieldData(dataOrDataOffset, 4 * sizeof(float)));
-        auto floatData = reinterpret_cast<float *>(&data[0]);
-        field.quatValue = glm::quat(floatData[0], floatData[1], floatData[2], floatData[3]);
+        std::vector<float> values(_gff.readFloatArrayAt(_fieldDataOffset + dataOrDataOffset, 4));
+        field.quatValue = glm::quat(values[0], values[1], values[2], values[3]);
         break;
     }
     case Gff::FieldType::Vector: {
-        ByteBuffer data(readByteBufferFieldData(dataOrDataOffset, 3 * sizeof(float)));
-        field.vecValue = glm::make_vec3(reinterpret_cast<float *>(&data[0]));
+        std::vector<float> values(_gff.readFloatArrayAt(_fieldDataOffset + dataOrDataOffset, 3));
+        field.vecValue = glm::make_vec3(values.data());
         break;
     }
     case Gff::FieldType::StrRef:
@@ -262,10 +263,6 @@ ByteBuffer GffReader::readByteBufferFieldData(uint32_t off) {
         }
         return _gff.readBytes(size);
     });
-}
-
-ByteBuffer GffReader::readByteBufferFieldData(uint32_t off, int size) {
-    return _gff.readBytesAt(_fieldDataOffset + off, size);
 }
 
 std::vector<uint32_t> GffReader::readList(uint32_t off) {

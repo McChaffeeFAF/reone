@@ -19,9 +19,11 @@
 
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/gui/control/button.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/textures.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace reone::graphics;
@@ -36,21 +38,18 @@ static constexpr int kIconCellSize = 40;
 static constexpr int kIconSize = 32;
 static constexpr int kArrowSize = 32;
 static constexpr int kK1VisibleRows = 5;
-static constexpr int kK1ScrollBarGap = 4;
+/** The room kept between the scroll bar and a column that would touch it. */
+static constexpr int kScrollBarGap = 4;
 static constexpr int kTSLVisibleRows = 7;
 static constexpr char kK1CellFill[] = "lbl_indent";
 static constexpr char kK1Arrow[] = "lbl_skarr";
 static constexpr char kK1CellBorderCorner[] = "border2d";
 static constexpr char kK1CellBorderEdge[] = "border1d";
 static constexpr int kK1CellBorderDimension = 8;
-static constexpr glm::vec3 kK1BorderGreen {0.278431f, 0.921569f, 0.105882f};
-static constexpr glm::vec3 kK1BorderGreenDim = 0.7f * kK1BorderGreen;
-static constexpr glm::vec3 kK1BorderGold {0.980392f, 1.0f, 0.0f};
-static constexpr glm::vec3 kK1BorderRed {0.698039f, 0.0f, 0.0f};
-static constexpr glm::vec3 kTSLLockedBorderColor {0.698039f, 0.0f, 0.0f};
-static constexpr glm::vec3 kTSLSelectableBorderColor {0.05098f, 0.34902f, 0.270588f};
-static constexpr glm::vec3 kTSLOwnedBorderColor {0.101961f, 0.698039f, 0.54902f};
-static constexpr glm::vec3 kTSLSelectedBorderColor {1.0f};
+/** The frame of an owned node in KotOR's charts, a dimmed green. */
+static constexpr glm::vec3 kK1OwnedBorderColor = 0.7f * kColorGreen;
+/** The frame of a node out of reach in both titles' charts. */
+static constexpr glm::vec3 kLockedBorderColor {0.698039f, 0.0f, 0.0f};
 static constexpr char kTSLArrow[] = "uibit_abi_arrow";
 
 static int scalePixels(int pixels, float scale) {
@@ -64,7 +63,8 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     std::string tag,
     ListBox &sourceList,
     const glm::vec3 &hilightColor,
-    IconSelectionCallbacks callbacks) {
+    IconSelectionCallbacks callbacks,
+    IconChainLook look) {
 
     auto chainControl = std::shared_ptr<Control>(gui.newControl(ControlType::IconChain, std::move(tag)));
     auto chain = std::static_pointer_cast<IconChain>(chainControl);
@@ -93,7 +93,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
             *scrollBar,
             chain->extent(),
             chain->border().dimension,
-            /* leftSide = */ false,
+            sourceList.hasLeftScrollBar(),
             layoutScale);
     }
     int cellSize = scalePixels(kIconCellSize, layoutScale);
@@ -109,9 +109,12 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     int originY = contentInsetY;
     int rowStep = sourceList.protoItem().extent().height;
     if (!tslPresentation) {
+        // As many of the rows as fit, at most five, spread with equal gaps;
+        // the rows never overlap.
         int contentHeight = listExtent.height - 2 * contentInsetY;
-        int remainingHeight = contentHeight - kK1VisibleRows * cellSize;
-        int gapCount = kK1VisibleRows + 1;
+        int visibleRows = std::clamp(contentHeight / cellSize, 1, kK1VisibleRows);
+        int remainingHeight = std::max(0, contentHeight - visibleRows * cellSize);
+        int gapCount = visibleRows + 1;
         int rowGap = (remainingHeight + gapCount / 2) / gapCount;
         originY += rowGap;
         rowStep = cellSize + rowGap;
@@ -130,13 +133,19 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     }
     int cellOriginX = protoLeft;
     int cellRangeX = protoWidth - cellSize;
-    if (!tslPresentation && scrollBar) {
-        // K1 authors the proto row beneath the scroll bar. Keep the square
-        // cells and their icons intact, but distribute the columns only over
-        // the unobstructed part of the panel.
+    if (scrollBar) {
+        // The square cells keep clear of the scroll bar on whichever side
+        // it stands, the columns spread over the room left beside it.
         int scrollBarLeft = scrollBar->extent().left - listExtent.left;
-        int contentRight = scrollBarLeft - scalePixels(kK1ScrollBarGap, layoutScale);
-        cellRangeX = std::max(0, contentRight - cellOriginX - cellSize);
+        int scrollBarRight = scrollBarLeft + scrollBar->extent().width;
+        int gap = scalePixels(kScrollBarGap, layoutScale);
+        if (sourceList.hasLeftScrollBar()) {
+            int contentRight = cellOriginX + cellRangeX + cellSize;
+            cellOriginX = std::max(cellOriginX, scrollBarRight + gap);
+            cellRangeX = std::max(0, contentRight - cellOriginX - cellSize);
+        } else {
+            cellRangeX = std::max(0, std::min(cellRangeX, scrollBarLeft - gap - cellOriginX - cellSize));
+        }
     }
     chain->setCellOrigin(cellOriginX, originY);
     chain->setCellStep(
@@ -150,32 +159,45 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         int arrowSize = scalePixels(kArrowSize, layoutScale);
         cellStyle.linkSize = {arrowSize, arrowSize};
         cellStyle.itemBorder = std::make_shared<Control::Border>();
+        // The frame's pieces are named, so missing art still draws.
         cellStyle.itemBorder->corner = textures.get(kK1CellBorderCorner, TextureUsage::GUI);
+        cellStyle.itemBorder->cornerMissing = !cellStyle.itemBorder->corner;
         cellStyle.itemBorder->edge = textures.get(kK1CellBorderEdge, TextureUsage::GUI);
+        cellStyle.itemBorder->edgeMissing = !cellStyle.itemBorder->edge;
         cellStyle.itemBorder->dimension = scalePixels(kK1CellBorderDimension, layoutScale);
         cellStyle.borderColors = std::make_shared<IconChain::CellStyle::BorderColors>();
-        cellStyle.borderColors->owned = kK1BorderGreenDim;
-        cellStyle.borderColors->selected = kK1BorderGreen;
+        cellStyle.borderColors->owned = kK1OwnedBorderColor;
+        cellStyle.borderColors->selected = kColorGreen;
         cellStyle.focusedBorderColors = std::make_shared<IconChain::CellStyle::FocusedBorderColors>();
-        cellStyle.focusedBorderColors->locked = kK1BorderRed;
-        cellStyle.focusedBorderColors->selectable = kK1BorderGold;
-        cellStyle.focusedBorderColors->owned = kK1BorderGreen;
-        cellStyle.focusedBorderColors->selected = kK1BorderGreen;
+        cellStyle.focusedBorderColors->locked = kLockedBorderColor;
+        cellStyle.focusedBorderColors->selectable = kColorYellow;
+        cellStyle.focusedBorderColors->owned = kColorGreen;
+        cellStyle.focusedBorderColors->selected = kColorGreen;
         cellStyle.onlyDrawItemBorderWhenBright = true;
     } else {
         cellStyle.linkTexture = textures.get(kTSLArrow, TextureUsage::GUI);
         int arrowSize = scalePixels(kArrowSize, layoutScale);
         cellStyle.linkSize = {arrowSize, arrowSize};
         cellStyle.borderColors = std::make_shared<IconChain::CellStyle::BorderColors>();
-        cellStyle.borderColors->locked = kTSLLockedBorderColor;
-        cellStyle.borderColors->selectable = kTSLSelectableBorderColor;
-        cellStyle.borderColors->owned = kTSLOwnedBorderColor;
-        cellStyle.borderColors->selected = kTSLSelectedBorderColor;
+        cellStyle.borderColors->locked = kLockedBorderColor;
+        cellStyle.borderColors->selectable = kTSLColorNewGreen;
+        cellStyle.borderColors->owned = kTSLColorNewText;
+        cellStyle.borderColors->selected = kColorWhite;
         cellStyle.focusedBorderColors = std::make_shared<IconChain::CellStyle::FocusedBorderColors>();
-        cellStyle.focusedBorderColors->locked = kTSLLockedBorderColor;
-        cellStyle.focusedBorderColors->selectable = kTSLSelectableBorderColor;
-        cellStyle.focusedBorderColors->owned = kTSLOwnedBorderColor;
-        cellStyle.focusedBorderColors->selected = kTSLSelectedBorderColor;
+        cellStyle.focusedBorderColors->locked = kLockedBorderColor;
+        cellStyle.focusedBorderColors->selectable = kTSLColorNewGreen;
+        cellStyle.focusedBorderColors->owned = kTSLColorNewText;
+        cellStyle.focusedBorderColors->selected = kColorWhite;
+    }
+    if (look == IconChainLook::Owned) {
+        // KotOR frames only the chosen node, TSL every node in green.
+        if (!tslPresentation) {
+            cellStyle.drawItemBorder = false;
+            cellStyle.focusedBorderColors->owned = kColorYellow;
+        } else {
+            cellStyle.borderColors->owned = kTSLColorNewGreen;
+            cellStyle.focusedBorderColors->owned = kTSLColorNewHighlight;
+        }
     }
     cellStyle.iconSize = scalePixels(kIconSize, layoutScale);
     cellStyle.dimLockedBackground = !tslPresentation;
@@ -190,87 +212,110 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     return chain;
 }
 
-std::map<FeatType, glm::ivec2> getFeatIconPositions(
-    const std::vector<FeatDisplayEntry> &entries) {
-
-    std::map<FeatType, int> chainRowCounts;
-    std::vector<FeatType> chainRoots;
-    for (auto &entry : entries) {
-        FeatType chainRoot = entry.chainRoot != FeatType::Invalid ? entry.chainRoot : entry.type;
-        int wrappedRowCount = entry.visualIndex / kIconSelectionColumnCount + 1;
-
-        auto maybeChainRows = chainRowCounts.insert({chainRoot, wrappedRowCount});
-        if (maybeChainRows.second) {
-            chainRoots.push_back(chainRoot);
-        } else {
-            maybeChainRows.first->second = std::max(maybeChainRows.first->second, wrappedRowCount);
-        }
+// The border shows while the button is not highlighted, and its highlight
+// keeps its usual colours. The text of an entry that can be neither picked
+// nor taken back stays dimmed while the button is highlighted.
+void styleSelectButton(gui::Button &button, bool tsl, bool pickable, std::optional<glm::vec3> selectedTextColor) {
+    glm::vec3 textColor;
+    if (tsl) {
+        textColor = pickable ? kTSLColorNewText : kTSLColorNewGreen;
+        button.setBorderColor(pickable ? kTSLColorNewGreen : kColorDisabledIcon);
+    } else {
+        textColor = pickable ? kK1ColorBlue : kK1ColorDisabledText;
+        button.setBorderColor(pickable ? kColorWhite : kColorDisabledIcon);
     }
-
-    std::map<FeatType, int> chainRowBases;
-    int nextRow = 0;
-    for (auto chainRoot : chainRoots) {
-        chainRowBases.insert({chainRoot, nextRow});
-        nextRow += chainRowCounts.at(chainRoot);
-    }
-
-    std::map<FeatType, glm::ivec2> result;
-    for (auto &entry : entries) {
-        FeatType chainRoot = entry.chainRoot != FeatType::Invalid ? entry.chainRoot : entry.type;
-        result.insert({
-            entry.type,
-            {
-                entry.visualIndex % kIconSelectionColumnCount,
-                chainRowBases.at(chainRoot) + entry.visualIndex / kIconSelectionColumnCount
-            }});
-    }
-    return result;
+    button.setTextColor(textColor);
+    button.setSelectedTextColor(pickable ? selectedTextColor : std::optional<glm::vec3>(textColor));
 }
 
-std::map<SpellType, glm::ivec2> getPowerIconPositions(
-    const std::vector<SpellDisplayEntry> &entries) {
-
-    std::map<SpellType, int> nextIndexByRoot;
-    std::vector<SpellType> chainRoots;
-    std::map<SpellType, glm::ivec2> result;
-    for (const auto &entry : entries) {
-        if (!entry.visible) {
-            continue;
-        }
-
-        SpellType root = entry.chainRoot != SpellType::All ? entry.chainRoot : entry.type;
-        auto maybeIndex = nextIndexByRoot.insert({root, 0});
-        if (maybeIndex.second) {
-            chainRoots.push_back(root);
-        }
-        int index = maybeIndex.first->second++;
-        result.emplace(entry.type, glm::ivec2(index % kIconSelectionColumnCount, index / kIconSelectionColumnCount));
-    }
-
-    std::map<SpellType, int> rowBases;
-    int nextRow = 0;
-    for (auto root : chainRoots) {
-        int count = nextIndexByRoot.at(root);
-        rowBases.emplace(root, nextRow);
-        nextRow += (count + kIconSelectionColumnCount - 1) / kIconSelectionColumnCount;
-    }
-
-    for (const auto &entry : entries) {
-        if (!entry.visible) {
-            continue;
-        }
-        SpellType root = entry.chainRoot != SpellType::All ? entry.chainRoot : entry.type;
-        result.at(entry.type).y += rowBases.at(root);
-    }
-    return result;
+std::string chartTag(int id) {
+    return std::to_string(id);
 }
 
+void addFeatChartItems(IconChain &chain, const std::vector<FeatChartRow> &chart, const IFeats &feats) {
+    chain.clearItems();
+    chain.setColumnCount(kIconSelectionColumnCount);
+    for (size_t row = 0; row < chart.size(); ++row) {
+        for (size_t column = 0; column < chart[row].size(); ++column) {
+            const FeatType feat = chart[row][column];
+            if (feat == FeatType::Invalid) {
+                continue;
+            }
+            IconChain::Item item;
+            item.tag = chartTag(static_cast<int>(feat));
+            item.row = static_cast<int>(row);
+            item.column = static_cast<int>(column);
+            item.iconTexture = feats.get(feat)->icon;
+            chain.addItem(std::move(item));
+        }
+    }
+}
+
+void addPowerChartItems(
+    IconChain &chain,
+    const std::vector<PowerChartRow> &chart,
+    const ISpells &spells,
+    const std::shared_ptr<Texture> &secretIcon) {
+    chain.clearItems();
+    chain.setColumnCount(kIconSelectionColumnCount);
+    for (size_t row = 0; row < chart.size(); ++row) {
+        for (size_t column = 0; column < chart[row].slots.size(); ++column) {
+            const auto &power = chart[row].slots[column];
+            if (!power) {
+                continue;
+            }
+            IconChain::Item item;
+            item.tag = chartTag(static_cast<int>(*power));
+            item.column = static_cast<int>(column);
+            item.row = static_cast<int>(row);
+            item.iconTexture = chart[row].secret ? secretIcon : spells.get(*power)->icon;
+            chain.addItem(std::move(item));
+        }
+    }
+}
+
+void addFeatChartLinks(
+    IconChain &chain,
+    const std::vector<FeatChartRow> &chart,
+    const std::function<bool(FeatType)> &linked) {
+    chain.clearLinks();
+    for (const auto &row : chart) {
+        for (size_t column = 1; column < row.size(); ++column) {
+            if (row[column - 1] == FeatType::Invalid || row[column] == FeatType::Invalid || !linked(row[column])) {
+                continue;
+            }
+            chain.addLink({chartTag(static_cast<int>(row[column - 1])), chartTag(static_cast<int>(row[column]))});
+        }
+    }
+}
+
+void addPowerChartLinks(
+    IconChain &chain,
+    const std::vector<PowerChartRow> &chart,
+    const std::function<bool(SpellType)> &linked) {
+    chain.clearLinks();
+    for (const auto &row : chart) {
+        for (size_t column = 1; column < row.slots.size(); ++column) {
+            if (!row.slots[column - 1] || !row.slots[column] || !linked(*row.slots[column])) {
+                continue;
+            }
+            chain.addLink({chartTag(static_cast<int>(*row.slots[column - 1])), chartTag(static_cast<int>(*row.slots[column]))});
+        }
+    }
+}
+
+// Ours: as setUpChargenDescription (panel.cpp), keyed on the presented
+// layout rather than the session's game, since a K1 session can present the
+// K2 layout.
 void styleChargenTitles(
     bool tslPresentation,
     Label &remainingLabel,
     ListBox &descriptionBox) {
 
-    // K1 places the remaining-points panel to the left of the description.
+    descriptionBox.setProtoMatchContent(true);
+    descriptionBox.setOwnSound(true);
+
+    // KotOR places the remaining-points panel to the left of the description.
     // Treating its right edge as the description's boundary collapses the
     // description width to zero. Only TSL authors these controls as aligned
     // right-column panels.
@@ -279,11 +324,16 @@ void styleChargenTitles(
     }
 
     // Align the description box's right edge with the remaining-selections
-    // bar's, keeping the left edge.
-    auto descExtent = descriptionBox.extent();
-    const auto &remainingExtent = remainingLabel.extent();
-    descExtent.width = remainingExtent.left + remainingExtent.width - descExtent.left;
-    descriptionBox.setExtent(descExtent);
+    // bar's, keeping the left edge, now and whenever the GUI is laid out
+    // again. The alignment takes the box's layout hook.
+    auto align = [&remainingLabel, &descriptionBox]() {
+        auto descExtent = descriptionBox.extent();
+        const auto &remainingExtent = remainingLabel.extent();
+        descExtent.width = std::max(0, remainingExtent.left + remainingExtent.width - descExtent.left);
+        descriptionBox.setExtent(descExtent);
+    };
+    align();
+    descriptionBox.setOnLayoutRefreshed(align);
 }
 
 } // namespace game

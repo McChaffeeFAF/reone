@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,8 +35,10 @@ namespace reone {
 
 namespace gui {
 
+class Button;
 class Control;
 class ListBox;
+class ProgressBar;
 
 } // namespace gui
 
@@ -95,10 +98,15 @@ public:
     /** The screen comes up with the pointer at \p pointer: its GUI hovers what is under it, as IGUI::hoverOnOpening does. */
     virtual void hoverOnOpening(glm::ivec2 pointer);
 
+    /**
+     * An in-game menu page shows its character again after the menu's footer
+     * portraits were clicked to change it; a page with no character does
+     * nothing.
+     */
+    virtual void refreshCharacter() {}
+
     /** Where the named control is drawn on screen; none when the layout lacks it. */
     std::optional<gui::Control::Extent> screenExtentOf(const std::string &tag) const;
-
-    std::shared_ptr<gui::Control> k2InGameTitleControl() const { return _k2InGameTitleControl; }
 
     /**
      * The page that takes input now: this GUI, or a sub-page it forwards
@@ -113,7 +121,10 @@ public:
 
     /** Screen pixels of this GUI's control-space origin. Harness use. */
     glm::ivec2 guiControlOffset() const;
-    /** Whether the screen now covers the whole in-game menu, whose navigation is then not drawn. */
+    /**
+     * Whether a modal panel of the screen now covers the whole in-game menu,
+     * whose navigation is then neither drawn nor given the keys.
+     */
     virtual bool coversInGameMenu() const { return false; }
 
 protected:
@@ -132,7 +143,6 @@ protected:
 
     std::shared_ptr<gui::IGUI> _gui;
     std::shared_ptr<audio::AudioSource> _audioSource;
-    std::shared_ptr<gui::Control> _k2InGameTitleControl;
 
     glm::vec3 _baseColor {0.0f};
     glm::vec3 _disabledColor {0.0f};
@@ -187,7 +197,9 @@ protected:
     /**
      * An item list's rows are item entries: KotOR's 56 high, TSL's 36, each
      * stack count in its font, in the variant the GUIs show, and in its box
-     * at the icon's lower right.
+     * at the icon's lower right. Each row draws its item's icon, even where
+     * the layout makes it a button, and a selected row's text is drawn as an
+     * active button's, whatever control the layout makes the rows.
      */
     void useItemEntryLayout(gui::ListBox &listBox) const;
     /**
@@ -196,17 +208,35 @@ protected:
      * lower right, centred whatever its length.
      */
     void useUpgradeListLayout(gui::ListBox &listBox) const;
+    /** A list of skill entries: each row is 42 high. */
+    void useSkillEntryHeight(gui::ListBox &listBox) const;
 
     void fillK2SectionStrip(const std::shared_ptr<gui::Control> &topBar, const std::shared_ptr<gui::Control> &bottomBar);
-    void useK2ShellTitle(const std::shared_ptr<gui::Control> &control);
-    void updateK2FilterButton(const std::shared_ptr<gui::Control> &button, bool selected);
+    /**
+     * Colours a TSL filter button's text: the chosen one in the active
+     * entry's colour, the others in \p otherColor.
+     */
+    void updateK2FilterButton(const std::shared_ptr<gui::Control> &button, bool selected, const glm::vec3 &otherColor = kTSLColorNewText);
     /**
      * Turns KotOR's right party arrow to point right: the layouts give both
-     * arrows beside the party portraits the left-pointing art.
+     * arrows beside the party portraits the left-pointing art. Does nothing
+     * for a layout without BTN_CHARRIGHT, which modded menus can leave out.
      */
     void turnK1PartyArrowRight();
 
     virtual void configureControls() {}
+    /**
+     * Sets the text colour of an active control by its type, and whether an
+     * active image button's text pulses, as every GUI of the title draws them.
+     */
+    void setActiveTextColors(gui::IGUI &gui) const;
+    /** The colour an active button draws its text in: KotOR's yellow, TSL's highlight colour. */
+    glm::vec3 activeButtonTextColor() const;
+    /**
+     * Shows \p button usable or not: TSL in its text and border colours,
+     * KotOR in its text colour alone.
+     */
+    void showButtonUsable(gui::Button &button, bool usable) const;
     /**
      * The hilight of a control of \p gui that takes the keyboard on hover follows the keyboard, and
      * the controls of the tags never take the keyboard as the pointer comes
@@ -215,6 +245,36 @@ protected:
     static void followKeyboard(gui::IGUI &gui, std::initializer_list<std::string_view> noKeyboardOnHover);
     /** Plays the sound of an entry gaining focus. */
     void playEnterSound();
+    /** Plays the sound of a click. */
+    void playClickSound();
+    /**
+     * A party member's vitality bar is green while the member is poisoned,
+     * red otherwise: KotOR's by its fill image, TSL's by its fill colour.
+     */
+    void showVitalityPoisoned(gui::ProgressBar &bar, bool poisoned) const;
+    /** A party member's Force bar; one without Force points shows an empty bar out of one. */
+    static void showForcePoints(gui::ProgressBar &bar, int forcePoints, int maxForcePoints);
+    /**
+     * Changes character by a portrait button, an arrow or the party key on an
+     * in-game menu: \p change gives control by \p target, a party place or a
+     * count of members, without the new leader's select sound, and the entry
+     * sound plays when control moved.
+     * @return whether control moved
+     */
+    bool changeCharacterByPortrait(int target, const std::function<bool(int)> &change);
+    /**
+     * Whether \p event presses the party key, Tab, which changes character on
+     * the in-game menus: once a press, as in the world, not again while held.
+     */
+    static bool isPartyKey(const input::Event &event);
+    /**
+     * The party key on an in-game menu: the entry sound plays whether or not
+     * control passes, and \p change gives control to the member standing
+     * the count it is given after the leader, without the new leader's
+     * select sound.
+     * @return whether control moved
+     */
+    bool changeCharacterOnPartyKey(const std::function<bool(int)> &change);
 
     void onClick(const std::string &control) override;
     void onSelectionChanged(const std::string &control, bool selected) override;

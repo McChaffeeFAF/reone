@@ -24,6 +24,9 @@
 #include "reone/resource/container/rim.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/system/frameperf.h"
+#include "reone/resource/exception/readfailed.h"
+#include "reone/system/exception/filenotfound.h"
+#include "reone/system/exception/fileread.h"
 
 namespace reone {
 
@@ -149,14 +152,38 @@ std::optional<Resource> Resources::find(const ResourceId &id) {
     if (!container) {
         return std::nullopt;
     }
+    auto source = ResourceContainerList::sourceRef(*container);
+    // The bytes are read before anything is made of the source, so that a
+    // read that fails still has the source to name.
+    std::optional<ByteBuffer> data;
+    try {
+        data = container->provider->findResourceData(id);
+    } catch (const FileReadException &e) {
+        throw ResourceReadException(id, std::move(source), e.what());
+    } catch (const FileNotFoundException &e) {
+        throw ResourceReadException(id, std::move(source), e.what());
+    }
     frameperf::countResourceLoad();
-    return Resource {*container->provider->findResourceData(id), ResourceContainerList::sourceRef(*container)};
+    return Resource {std::move(*data), std::move(source)};
 }
 
 std::unique_ptr<IResources> Resources::detached(const std::set<ResourceOwner> &excludedOwners) const {
     auto copy = std::make_unique<Resources>();
     copy->_containers = _containers.detached(excludedOwners);
     return copy;
+}
+
+std::vector<ResourceContainerPair> Resources::mountsSince(ResourceMountToken token) const {
+    std::vector<ResourceContainerPair> mounts;
+    for (const auto &container : _containers) {
+        if (container.entered >= token) {
+            mounts.push_back(container);
+        }
+    }
+    std::sort(mounts.begin(), mounts.end(), [](const auto &left, const auto &right) {
+        return left.entered < right.entered;
+    });
+    return mounts;
 }
 
 std::optional<ResourceSourceRef> Resources::locate(const ResourceId &id) const {

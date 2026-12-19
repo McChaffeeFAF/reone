@@ -58,19 +58,25 @@ public:
     // growth) is kept; upstream's API is added on it. Upstream's sizing of
     // OK to its label is not ported.
     /**
-     * Shows an OK box, in the given colours or in those it has. A box given
-     * an icon resref shows the icon beside the message, blank when the
-     * resref names no texture (upstream's resref API, #557).
+     * Shows \p message, dismissed with OK, in the given colours or in those
+     * the box has. A box given an icon resref shows the icon above the
+     * message, blank when the resref names no texture. It sounds as it opens
+     * unless \p openSound is false.
      */
     void show(const std::string &message, const std::string &iconResRef = "",
               std::function<void()> onConfirm = {},
-              const std::optional<PopupColors> &colors = std::nullopt);
-    /** Shows an OK/Cancel box, in the given colours or in those it has. */
+              const std::optional<PopupColors> &colors = std::nullopt,
+              bool openSound = true);
+    /**
+     * Shows an OK/Cancel box, in the given colours or in those it has. It
+     * sounds as it opens unless \p openSound is false.
+     */
     void showConfirm(
         const std::string &message,
         std::function<void()> onConfirm,
         std::function<void()> onCancel = {},
-        const std::optional<PopupColors> &colors = std::nullopt);
+        const std::optional<PopupColors> &colors = std::nullopt,
+        bool openSound = true);
     /** Closes the box; in TSL a box shown closes in the interface green and the highlight colour. */
     void hide();
     /** Close as its key would: cancelled when it offers Cancel, otherwise confirmed. */
@@ -127,6 +133,8 @@ public:
     /** Changes with every show and hide: tells a caller whether what it put up is still what shows. */
     uint64_t serial() const { return _serial; }
 
+    void update(float dt) override;
+
 protected:
     /** @param datapad whether the box is TSL's datapad box, on the datapad's layout */
     ConfirmPopup(Game &game, ServicesView &services, bool datapad) :
@@ -179,6 +187,10 @@ private:
     gui::Control::Extent _messageExtent;
     int _iconSize {0};
     int _iconPadding {0};
+    /** The box opened and the pointer is yet to go to its button (upstream). */
+    bool _pointPending {false};
+    /** Where the pointer goes back to as the box closes (upstream). */
+    std::optional<glm::ivec2> _pointerReturn;
 
     // Authored extents of what moves when a long message needs more room
     // (the panel is sized for about two lines), and the growth applied now.
@@ -200,6 +212,11 @@ private:
     void createThirdButton(int bottomInset);
     /** Draws the frame and the buttons' borders, and the message's and the buttons' text, in the given colours. */
     void applyColors(const PopupColors &colors);
+    /**
+     * Puts the pointer in the middle of Cancel, or of OK when the box has no
+     * Cancel, and the box hovers it (upstream).
+     */
+    void pointAtButton();
 
     void bindControls() {
         _controls.BTN_CANCEL = findControl<gui::Button>("BTN_CANCEL");

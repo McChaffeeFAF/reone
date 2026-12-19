@@ -211,31 +211,6 @@ void EmitterSceneNode::init() {
     }
 }
 
-void EmitterSceneNode::applyAnimatedControllers(
-    const std::vector<std::pair<uint16_t, float>> &floats,
-    const std::vector<std::pair<uint16_t, glm::vec3>> &vectors) {
-
-    if (_animatedLastUpdate) {
-        // Controllers the last animation keyed and this one may not return to
-        // rest before the new values land.
-        for (auto &[type, value] : _restFloats) {
-            setController(type, value);
-        }
-        for (auto &[type, value] : _restVectors) {
-            setController(type, value);
-        }
-        _animatedLastUpdate = false;
-    }
-    for (auto &[type, value] : floats) {
-        setController(type, value);
-    }
-    for (auto &[type, value] : vectors) {
-        setController(type, value);
-    }
-    _animatedLastUpdate = !floats.empty() || !vectors.empty();
-    _hasSizeY = _particleSizeY.start != 0.0f || _particleSizeY.mid != 0.0f || _particleSizeY.end != 0.0f;
-}
-
 SceneNode *EmitterSceneNode::owner() const {
     const SceneNode *node = _parent;
     while (node && node->type() != SceneNodeType::Model) {
@@ -315,13 +290,9 @@ void EmitterSceneNode::updateMotion(float dt) {
     }
 
     if (emitter.affectedByWind) {
-        // Area wind: 0 none, 1 weak, 2 strong. Direction and gust are ours.
-        static const glm::vec3 kWindDirection = glm::normalize(glm::vec3(0.8f, 0.6f, 0.0f));
-        float power = _sceneGraph.windPower();
-        float speed = power <= 0.0f ? 0.0f : (power < 1.5f ? 1.0f : 2.5f);
-        _windTime += dt;
-        float gust = 0.75f + 0.25f * glm::sin(0.7f * _windTime);
-        _windVelocity = kWindDirection * (speed * gust);
+        // The scene's wind field where the emitter stands (upstream), world
+        // space, as our particles move in.
+        _windVelocity = _sceneGraph.windAt(position);
     }
 
     if (emitter.bounce) {
@@ -334,6 +305,183 @@ void EmitterSceneNode::updateMotion(float dt) {
             }
         }
     }
+}
+
+float *EmitterSceneNode::animatedFloatMember(ControllerType type) {
+    switch (type) {
+    case ControllerTypes::birthrate:
+        return &_birthrate;
+    case ControllerTypes::randomBirthRate:
+        return &_randomBirthrate;
+    case ControllerTypes::lifeExp:
+        return &_lifeExpectancy;
+    case ControllerTypes::xSize:
+        return &_size.x;
+    case ControllerTypes::ySize:
+        return &_size.y;
+    case ControllerTypes::fps:
+        return &_fps;
+    case ControllerTypes::spread:
+        return &_spread;
+    case ControllerTypes::velocity:
+        return &_velocity;
+    case ControllerTypes::randVel:
+        return &_randomVelocity;
+    case ControllerTypes::grav:
+        return &_grav;
+    case ControllerTypes::sizeStart:
+        return &_particleSize.start;
+    case ControllerTypes::sizeMid:
+        return &_particleSize.mid;
+    case ControllerTypes::sizeEnd:
+        return &_particleSize.end;
+    case ControllerTypes::alphaStart:
+        return &_alpha.start;
+    case ControllerTypes::alphaMid:
+        return &_alpha.mid;
+    case ControllerTypes::alphaEnd:
+        return &_alpha.end;
+    case ControllerTypes::percentStart:
+        return &_percentStart;
+    case ControllerTypes::percentMid:
+        return &_percentMid;
+    case ControllerTypes::percentEnd:
+        return &_percentEnd;
+    case ControllerTypes::blurLength:
+        return &_blurLength;
+    case ControllerTypes::lightingDelay:
+        return &_lightningDelay;
+    case ControllerTypes::lightingRadius:
+        return &_lightningRadius;
+    case ControllerTypes::lightingScale:
+        return &_lightningScale;
+    case ControllerTypes::mass:
+        return &_mass; // ours
+    case ControllerTypes::drag:
+        return &_drag; // ours
+    case ControllerTypes::bounceCo:
+        return &_bounceCo; // ours
+    case ControllerTypes::particleRot:
+        return &_particleRot; // ours
+    case ControllerTypes::p2pBezier2:
+        return &_p2pBezier2; // ours
+    case ControllerTypes::p2pBezier3:
+        return &_p2pBezier3; // ours
+    case ControllerTypes::sizeStartY:
+        return &_particleSizeY.start; // ours
+    case ControllerTypes::sizeMidY:
+        return &_particleSizeY.mid; // ours
+    case ControllerTypes::sizeEndY:
+        return &_particleSizeY.end; // ours
+    default:
+        return nullptr;
+    }
+}
+
+const float *EmitterSceneNode::animatedFloatMember(ControllerType type) const {
+    return const_cast<EmitterSceneNode *>(this)->animatedFloatMember(type);
+}
+
+glm::vec3 *EmitterSceneNode::animatedVectorMember(ControllerType type) {
+    switch (type) {
+    case ControllerTypes::colorStart:
+        return &_color.start;
+    case ControllerTypes::colorMid:
+        return &_color.mid;
+    case ControllerTypes::colorEnd:
+        return &_color.end;
+    default:
+        return nullptr;
+    }
+}
+
+const glm::vec3 *EmitterSceneNode::animatedVectorMember(ControllerType type) const {
+    return const_cast<EmitterSceneNode *>(this)->animatedVectorMember(type);
+}
+
+float EmitterSceneNode::animatedFloat(ControllerType type) const {
+    switch (type) {
+    case ControllerTypes::frameStart:
+        return static_cast<float>(_frameStart);
+    case ControllerTypes::frameEnd:
+        return static_cast<float>(_frameEnd);
+    case ControllerTypes::lightingSubDiv:
+        return static_cast<float>(_lightningSubDiv);
+    default: {
+        auto member = animatedFloatMember(type);
+        return member ? *member : 0.0f;
+    }
+    }
+}
+
+void EmitterSceneNode::setAnimatedFloat(ControllerType type, float value) {
+    switch (type) {
+    case ControllerTypes::lightingSubDiv:
+        // A bolt is never cut into fewer than one segment.
+        _lightningSubDiv = std::max(0, static_cast<int>(value));
+        break;
+    default:
+        // Ours: setController keeps what follows from a value (the birth
+        // interval) in step, and takes our keys besides upstream's.
+        setController(static_cast<uint16_t>(type), value);
+        break;
+    }
+    // Height follows its own ramp only when one is non-zero.
+    _hasSizeY = _particleSizeY.start != 0.0f || _particleSizeY.mid != 0.0f || _particleSizeY.end != 0.0f;
+}
+
+glm::vec3 EmitterSceneNode::animatedVector(ControllerType type) const {
+    auto member = animatedVectorMember(type);
+    return member ? *member : glm::vec3(0.0f);
+}
+
+void EmitterSceneNode::setAnimatedVector(ControllerType type, glm::vec3 value) {
+    setController(static_cast<uint16_t>(type), value); // ours
+}
+
+void EmitterSceneNode::applyAnimatedControllers(
+    const std::vector<std::pair<uint16_t, float>> &floats,
+    const std::vector<std::pair<uint16_t, glm::vec3>> &vectors) {
+    uint64_t floatsKeyed = 0;
+    uint32_t vectorsKeyed = 0;
+    for (auto &[type, value] : floats) {
+        for (size_t i = 0; i < std::size(kAnimatedFloats); ++i) {
+            if (static_cast<uint16_t>(kAnimatedFloats[i]) == type) {
+                floatsKeyed |= uint64_t {1} << i;
+            }
+        }
+        setAnimatedFloat(static_cast<ControllerType>(type), value);
+    }
+    for (auto &[type, value] : vectors) {
+        for (size_t i = 0; i < std::size(kAnimatedVectors); ++i) {
+            if (static_cast<uint16_t>(kAnimatedVectors[i]) == type) {
+                vectorsKeyed |= 1u << i;
+            }
+        }
+        setAnimatedVector(static_cast<ControllerType>(type), value);
+    }
+    restoreUnkeyedValues(floatsKeyed, vectorsKeyed);
+}
+
+void EmitterSceneNode::restoreUnkeyedValues(uint64_t floatsKeyed, uint32_t vectorsKeyed) {
+    // Ours: values an animation keyed last update and does not key now go
+    // back to the geometry (rest) values captured at init.
+    const uint64_t droppedFloats = _keyedFloatsLastUpdate & ~floatsKeyed;
+    const uint32_t droppedVectors = _keyedVectorsLastUpdate & ~vectorsKeyed;
+    for (size_t i = 0; i < std::size(kAnimatedFloats); ++i) {
+        if (droppedFloats & (uint64_t {1} << i)) {
+            auto rest = _restFloats.find(static_cast<uint16_t>(kAnimatedFloats[i]));
+            setAnimatedFloat(kAnimatedFloats[i], rest != _restFloats.end() ? rest->second : 0.0f);
+        }
+    }
+    for (size_t i = 0; i < std::size(kAnimatedVectors); ++i) {
+        if (droppedVectors & (1u << i)) {
+            auto rest = _restVectors.find(static_cast<uint16_t>(kAnimatedVectors[i]));
+            setAnimatedVector(kAnimatedVectors[i], rest != _restVectors.end() ? rest->second : glm::vec3(0.0f));
+        }
+    }
+    _keyedFloatsLastUpdate = floatsKeyed;
+    _keyedVectorsLastUpdate = vectorsKeyed;
 }
 
 void EmitterSceneNode::update(float dt) {
@@ -558,15 +706,13 @@ void EmitterSceneNode::spawnLightningParticles() {
     segments[_lightningSubDiv].second = emitterSpaceRefPos;
 
     // Return all particles to pool
-    for (auto it = _children.begin(); it != _children.end();) {
-        auto child = *it;
-        if ((*it)->type() == SceneNodeType::Particle) {
-            _particlePool.push_back(static_cast<ParticleSceneNode *>(child));
-            it = _children.erase(it);
-        } else {
-            ++it;
-        }
+    auto firstParticle = std::stable_partition(
+        _children.begin(), _children.end(),
+        [](auto *child) { return child->type() != SceneNodeType::Particle; });
+    for (auto it = firstParticle; it != _children.end(); ++it) {
+        _particlePool.push_back(static_cast<ParticleSceneNode *>(*it));
     }
+    _children.erase(firstParticle, _children.end());
 
     for (auto &segment : segments) {
         // Take particle from the pool, if available
@@ -688,13 +834,17 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
         particles[i].frame = particle->frame();
         particles[i].position = presented(*particle);
         particles[i].size = glm::vec2(particle->size());
-        particles[i].color = glm::vec4(particle->color(), particle->alpha() * alphaScale);
+        // Colour and alpha are held to 0..1, so that a key outside it, like
+        // the Star Map's flares' alpha of -34, neither takes light away nor
+        // adds more than full (upstream); ours scales the alpha first.
+        particles[i].color = glm::clamp(glm::vec4(particle->color(), particle->alpha() * alphaScale), 0.0f, 1.0f);
         glm::vec3 right, up;
         bool spins = false;
         switch (emitter->renderMode) {
         case ModelNode::Emitter::RenderMode::BillboardToLocalZ:
-            right = emitterUp;
-            up = emitterRight;
+            // Flat across the emitter's Z axis, its front the way the axis points (upstream).
+            right = emitterRight;
+            up = emitterUp;
             spins = true;
             break;
         case ModelNode::Emitter::RenderMode::MotionBlur: {
@@ -723,8 +873,9 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
             break;
         }
         case ModelNode::Emitter::RenderMode::BillboardToWorldZ:
-            right = glm::vec3(0.0f, 1.0f, 0.0f);
-            up = glm::vec3(1.0f, 0.0f, 0.0f);
+            // Flat on the ground, its front up (upstream).
+            right = glm::vec3(1.0f, 0.0f, 0.0f);
+            up = glm::vec3(0.0f, 1.0f, 0.0f);
             spins = true;
             break;
         case ModelNode::Emitter::RenderMode::AlignedToWorldZ: {
@@ -803,14 +954,16 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
                     _modelNode.emitter()->renderMode == ModelNode::Emitter::RenderMode::MotionBlur ||
                     _modelNode.emitter()->renderMode == ModelNode::Emitter::RenderMode::BillboardToLocalZ;
     auto faceCulling = twosided ? FaceCullMode::None : FaceCullMode::Back;
-    bool premultipliedAlpha = emitter->blendMode == ModelNode::Emitter::BlendMode::Lighten;
+    // Any blend but normal and punch-through adds light (upstream).
+    bool additive = emitter->blendMode != ModelNode::Emitter::BlendMode::Normal &&
+                    emitter->blendMode != ModelNode::Emitter::BlendMode::PunchThrough;
     // Punch-Through is a cut-out, as a Punch-Through TXI is on meshes: the
     // texture's own alpha test (TPC header) decides which texels show, and
     // those show at full strength. Blended by alpha instead, the ion ray 02
     // rings (fx_LensRing: alpha at most 16/255, alpha test 1/255) drew
     // nothing visible (eval/spec/v15_vfx_leftovers.md).
     float cutout = emitter->blendMode == ModelNode::Emitter::BlendMode::PunchThrough ? texture->features().alphaTest : -1.0f;
-    pass.drawParticles(*texture, faceCulling, premultipliedAlpha, cutout, emitter->gridSize, particles);
+    pass.drawParticles(*texture, faceCulling, additive, cutout, emitter->gridSize, particles);
 }
 
 } // namespace scene

@@ -19,7 +19,6 @@
 
 #include <wx/stopwatch.h>
 
-#include "reone/audio/format/mp3reader.h"
 #include "reone/graphics/format/lipreader.h"
 #include "reone/graphics/format/lipwriter.h"
 #include "reone/graphics/format/mdlmdxreader.h"
@@ -129,13 +128,13 @@ void ResourceExplorerViewModel::openFile(const ResourcesItem &item) {
         try {
             openResource(*item.id.resId, res);
         } catch (const std::exception &e) {
-            error(str(boost::format("Error opening resource '%s': %s") % item.id.resId->string() % std::string(e.what())));
+            error(LogChannel::Tools, "Error opening resource '%s': %s", item.id.resId->string(), e.what());
         }
     });
 }
 
 void ResourceExplorerViewModel::openResource(const ResourceId &id, IInputStream &data) {
-    info(str(boost::format("Opening resource '%s'") % id.string()));
+    info(LogChannel::Tools, "Opening resource '%s'", id.string());
 
     PageType pageType;
     try {
@@ -424,7 +423,7 @@ void ResourceExplorerViewModel::loadEngine() {
     if (_engineLoaded || _resourcesPath.empty()) {
         return;
     }
-    info("Loading engine");
+    info("Loading engine", LogChannel::Tools);
 
     _systemModule->init();
     _graphicsModule->init();
@@ -766,8 +765,7 @@ void ResourceExplorerViewModel::saveFile(Page &page, const std::filesystem::path
             std::vector<uint32_t> soundSet;
             for (const auto &row : table.rows) {
                 auto strRef = std::stol(row[0]);
-                auto unsignedStrRef = *reinterpret_cast<uint32_t *>(&strRef);
-                soundSet.emplace_back(unsignedStrRef);
+                soundSet.emplace_back(static_cast<uint32_t>(strRef));
             }
             SsfWriter writer {soundSet};
             writer.save(destPath);

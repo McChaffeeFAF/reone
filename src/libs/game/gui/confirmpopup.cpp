@@ -19,6 +19,8 @@
 
 #include "reone/game/game.h"
 #include "reone/resource/parser/gff/gui.h"
+#include "reone/game/gui/sounds.h"
+#include "reone/graphics/font.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/fonts.h"
 #include "reone/resource/provider/gffs.h"
@@ -223,8 +225,14 @@ void ConfirmPopup::applyColors(const PopupColors &colors) {
 }
 
 void ConfirmPopup::show(const std::string &message, const std::string &iconResRef,
-                        std::function<void()> onConfirm, const std::optional<PopupColors> &colors) {
+                        std::function<void()> onConfirm, const std::optional<PopupColors> &colors,
+                        bool openSound) {
     ++_serial;
+    // The pointer goes to a button only as the box comes up, not when one
+    // shown takes a new message (upstream).
+    if (!_visible) {
+        _pointPending = true;
+    }
     // A box without colours of its own keeps those it has.
     if (colors) {
         applyColors(*colors);
@@ -295,6 +303,9 @@ void ConfirmPopup::show(const std::string &message, const std::string &iconResRe
     hoverOnOpening(_game.pointerPosition());
     _gui->clearActiveControl();
     _gui->selectActiveControl(*_controls.BTN_OK);
+    if (openSound) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getMessageBoxOpened(false));
+    }
 }
 
 int ConfirmPopup::growthForMessageLines(size_t lines) const {
@@ -334,19 +345,30 @@ void ConfirmPopup::showConfirm(
     const std::string &message,
     std::function<void()> onConfirm,
     std::function<void()> onCancel,
-    const std::optional<PopupColors> &colors) {
-    show(message, {}, {}, colors);
+    const std::optional<PopupColors> &colors,
+    bool openSound) {
+    // Our show lays the box out; the OK/Cancel box sounds as one with Cancel.
+    show(message, {}, {}, colors, false);
     _onConfirm = std::move(onConfirm);
     _onCancel = std::move(onCancel);
     _controls.BTN_CANCEL->setVisible(true);
     fitPanelForTwoButtons();
+    if (openSound) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getMessageBoxOpened(true));
+    }
 }
 
 void ConfirmPopup::hide() {
     ++_serial;
+    _pointPending = false;
+    if (_pointerReturn) {
+        _game.movePointerTo(*_pointerReturn);
+        _pointerReturn.reset();
+    }
     // TSL leaves a box that was shown in the interface green and the
-    // highlight colour, which the next box without colours of its own keeps.
-    if (_visible && _game.isTSL()) {
+    // highlight colour, which the next box without colours of its own keeps;
+    // the datapad box keeps its own.
+    if (_visible && _game.isTSL() && !_datapad) {
         applyColors(PopupColors {kTSLColorNewGreen, kTSLColorNewHighlight});
     }
     _visible = false;
@@ -404,7 +426,8 @@ void ConfirmPopup::setMessage(const std::string &message) {
     const bool cancel = _controls.BTN_CANCEL->isVisible();
     const std::string okText = _controls.BTN_OK->text().text;
     const std::string cancelText = _controls.BTN_CANCEL->text().text;
-    show(message, _iconResRef, std::move(onConfirm));
+    // A page turned by showing the box again makes no sound (upstream).
+    show(message, _iconResRef, std::move(onConfirm), std::nullopt, false);
     _onCancel = std::move(onCancel);
     _nextPage = std::move(nextPage);
     _onWithdraw = std::move(onWithdraw);
@@ -472,6 +495,27 @@ void ConfirmPopup::applyPlacement() {
     authored.top += static_cast<int>(std::lround((want.y - screen.top) / scale));
     root.setAuthoredExtent(std::move(authored));
     _gui->refreshLayout();
+}
+
+// As a box opens, both games move the pointer to its Cancel, or to OK when
+// it has none, and back where it was as the box closes. The move waits for
+// the box's first update, once whoever opened it has placed it and named its
+// buttons.
+void ConfirmPopup::update(float dt) {
+    if (_pointPending && _visible) {
+        _pointPending = false;
+        pointAtButton();
+    }
+    GameGUI::update(dt);
+}
+
+void ConfirmPopup::pointAtButton() {
+    const auto centre = screenCentreOf(_controls.BTN_CANCEL->isVisible() ? "BTN_CANCEL" : "BTN_OK");
+    if (!centre) {
+        return;
+    }
+    _pointerReturn = _game.movePointerForOpening(*centre);
+    hoverOnOpening(*centre);
 }
 
 void ConfirmPopup::withdraw() {

@@ -20,7 +20,9 @@
 #include "reone/audio/mixer.h"
 #include "reone/game/gui/sounds.h"
 #include "reone/gui/control.h"
+#include "reone/gui/control/button.h"
 #include "reone/gui/control/listbox.h"
+#include "reone/gui/control/progressbar.h"
 #include "reone/gui/guis.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/provider/textures.h"
@@ -52,6 +54,8 @@ static constexpr float kTSLItemCountGrowth = 1.0f;
 // The workbench's item and upgrade lists box a stack count as an item list
 // does, or this wide for a count of three or more digits in both titles.
 static constexpr float kUpgradeListCountWideWidth = 42.0f;
+// A skill entry is this high in each title.
+static constexpr int kSkillRowHeight = 42;
 
 PresentationGUI::PresentationGUI(resource::GameID gameId,
                                  const graphics::GraphicsOptions &options,
@@ -99,14 +103,15 @@ void PresentationGUI::preload(IGUI &gui) {
     gui.setScaling(isTSL() ? IGUI::ScalingMode::Widescreen : IGUI::ScalingMode::Scaled);
     if (isTSL()) {
         gui.setResolution(800, 600);
-        gui.setImageButtonTextPulses(true);
     } else {
-        // KotOR draws a selected control's text in its hilight colour,
-        // whatever colour the control's own hilight is authored in.
+        // A selected control's text takes KotOR's hilight colour, whatever
+        // colour the control's own hilight is authored in; a type that
+        // setActiveTextColors names takes its colour from there instead.
         gui.setSelectedTextColor(kGUIColorHilight);
         // Its arrow keys pass over a hidden control, as over a disabled one.
         gui.setArrowWalkVisibleOnly(true);
     }
+    setActiveTextColors(gui);
 }
 
 // A tag the layout has no control of names nothing to change.
@@ -116,6 +121,36 @@ void PresentationGUI::followKeyboard(IGUI &gui, std::initializer_list<std::strin
         if (auto control = gui.findControl(std::string(tag))) {
             control->setTakesKeyboardOnHover(false);
         }
+    }
+}
+
+void PresentationGUI::setActiveTextColors(IGUI &gui) const {
+    gui.setImageButtonTextPulses(isTSL());
+    if (isTSL()) {
+        // An active button or image button draws its text in the highlight
+        // colour, pulsing.
+        gui.setActiveTextColor(ControlType::Button, activeButtonTextColor());
+        gui.setActiveTextColor(ControlType::ToggleButton, activeButtonTextColor());
+        gui.setActiveTextColor(ControlType::ImageButton, activeButtonTextColor());
+    } else {
+        // An active button draws its text yellow, pulsing; an image button's
+        // text keeps its colour and does not pulse.
+        gui.setActiveTextColor(ControlType::Button, activeButtonTextColor());
+        gui.setActiveTextColor(ControlType::ToggleButton, activeButtonTextColor());
+        gui.setActiveTextColor(ControlType::ImageButton, std::nullopt);
+    }
+}
+
+glm::vec3 PresentationGUI::activeButtonTextColor() const {
+    return isTSL() ? kTSLColorNewHighlight : kColorYellow;
+}
+
+void PresentationGUI::showButtonUsable(Button &button, bool usable) const {
+    if (isTSL()) {
+        button.setTextColor(usable ? kTSLColorNewText : kTSLColorNewGreen);
+        button.setBorderColor(usable ? kTSLColorNewGreen : kTSLColorDisabledText);
+    } else {
+        button.setTextColor(usable ? kK1ColorBlue : kK1ColorDisabledText);
     }
 }
 
@@ -350,6 +385,14 @@ void PresentationGUI::useItemEntryLayout(ListBox &listBox) const {
         listBox.setIconTextBox({kK1ItemRowHeight, kItemCountWidth, kK1ItemCountWideWidth, 0.0f, false});
         listBox.setItemAuthoredHeight(static_cast<int>(kK1ItemRowHeight));
     }
+    // The layouts make the rows buttons, and each draws its item's icon.
+    listBox.setRenderItemIconsForButtonProto(true);
+    // The games' item entries are buttons, even where the layout makes the
+    // rows image buttons, as KotOR's container does: a selected entry's text
+    // takes an active button's colour, and pulses.
+    auto &protoItem = listBox.protoItem();
+    protoItem.setSelectedTextColor(activeButtonTextColor());
+    protoItem.setSelectedTextPulsing(true);
 }
 
 void PresentationGUI::useUpgradeListLayout(ListBox &listBox) const {
@@ -359,6 +402,10 @@ void PresentationGUI::useUpgradeListLayout(ListBox &listBox) const {
     } else {
         listBox.setIconTextBox({kK1ItemRowHeight, kItemCountWidth, kUpgradeListCountWideWidth, 0.0f, false});
     }
+}
+
+void PresentationGUI::useSkillEntryHeight(ListBox &listBox) const {
+    listBox.setItemAuthoredHeight(kSkillRowHeight);
 }
 
 void PresentationGUI::centerRootInCanvas(int canvasWidth, int canvasHeight) {
@@ -427,32 +474,40 @@ void PresentationGUI::fillK2SectionStrip(const std::shared_ptr<Control> &topBar,
     gui.addControlToFront(std::move(fill), IGUI::ControlCoordinates::Authored);
 }
 
-void PresentationGUI::useK2ShellTitle(const std::shared_ptr<Control> &control) {
-    if (!isTSL() || !control) {
-        return;
+void PresentationGUI::showVitalityPoisoned(ProgressBar &bar, bool poisoned) const {
+    static constexpr char kPoisonedFill[] = "greenfill";
+    static constexpr char kVitalityFill[] = "redfill";
+    if (isTSL()) {
+        bar.setProgressColor(poisoned ? kColorGreen : kColorRed);
+    } else {
+        bar.setProgressFill(poisoned ? kPoisonedFill : kVitalityFill);
     }
-
-    _k2InGameTitleControl = control;
-    control->setVisible(false);
 }
 
-void PresentationGUI::updateK2FilterButton(const std::shared_ptr<Control> &button, bool selected) {
+void PresentationGUI::showForcePoints(ProgressBar &bar, int forcePoints, int maxForcePoints) {
+    const bool force {maxForcePoints != 0};
+    bar.setMaxValue(force ? maxForcePoints : 1);
+    bar.setCurValue(force ? forcePoints : 0);
+}
+
+void PresentationGUI::updateK2FilterButton(const std::shared_ptr<Control> &button, bool selected, const glm::vec3 &otherColor) {
     if (!button) {
         return;
     }
 
     // The chosen filter is told apart by its text colour alone; it is not
     // selected, so its text pulses only while hovered, as any button's.
-    button->setTextColor(selected ? glm::vec3 {1.0f} : _baseColor);
+    button->setTextColor(selected ? kTSLColorNewHighlight : otherColor);
 }
 
 void PresentationGUI::turnK1PartyArrowRight() {
     if (isTSL()) {
         return;
     }
-    auto arrow = _gui->findControl("BTN_CHARRIGHT");
-    arrow->setBorderFillTransform(Control::Border::FillTransform::Rotate180);
-    arrow->setHilightFillTransform(Control::Border::FillTransform::Rotate180);
+    if (auto arrow = _gui->findControl("BTN_CHARRIGHT")) {
+        arrow->setBorderFillTransform(Control::Border::FillTransform::Rotate180);
+        arrow->setHilightFillTransform(Control::Border::FillTransform::Rotate180);
+    }
 }
 
 std::string PresentationGUI::guiResRef(const std::string &base) const {
@@ -472,11 +527,32 @@ void PresentationGUI::clickControl(const std::string &tag) {
 }
 
 void PresentationGUI::onClick(const std::string &control) {
-    _audioSource = _presentation.sounds.play(_presentation.sounds.getOnClick());
+    playClickSound();
 }
 
 void PresentationGUI::playEnterSound() {
     _audioSource = _presentation.sounds.play(_presentation.sounds.getOnEnter());
+}
+
+void PresentationGUI::playClickSound() {
+    _audioSource = _presentation.sounds.play(_presentation.sounds.getOnClick());
+}
+
+bool PresentationGUI::changeCharacterByPortrait(int target, const std::function<bool(int)> &change) {
+    if (!change(target)) {
+        return false;
+    }
+    playEnterSound();
+    return true;
+}
+
+bool PresentationGUI::isPartyKey(const input::Event &event) {
+    return event.type == input::EventType::KeyDown && event.key.code == input::KeyCode::Tab && !event.key.repeat;
+}
+
+bool PresentationGUI::changeCharacterOnPartyKey(const std::function<bool(int)> &change) {
+    playEnterSound();
+    return change(1);
 }
 
 void PresentationGUI::onSelectionChanged(const std::string &control, bool selected) {

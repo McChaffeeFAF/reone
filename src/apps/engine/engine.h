@@ -126,10 +126,18 @@ private:
     void processDedicated(double dt, bool &quit);
     void runAdminLine(const std::string &line, bool toStdout);
     int _exitCode {0};
+    /** Whether the developer overlay holds the mouse while the game's cursor is shown as the system's. */
+    bool _overlayHoldsMouse {false};
+    /** The system cursors made for the developer overlay's cursors, by ImGui's cursor. */
+    std::unordered_map<int, SDL_Cursor *> _overlayCursors;
     /** The mouse buttons pressed over a black bar, by bit, whose releases are not passed on. */
     uint32_t _barPresses {0};
+    bool _inLoadFrame {false};
+    bool _quitDuringLoad {false};
+    bool _exitQueryAfterLoad {false};
 
     void processEvents(bool &quit);
+    bool showLoadFrame();
     void initAutomationCommands();
     void processScriptedCommands(bool &quit);
     void executeChannelCommand(const ControlRequest &request);
@@ -143,11 +151,13 @@ private:
     void syncPointer(bool force);
     std::string focusReport() const;
     void showCursor(bool show);
+    void updateSystemCursor();
     void setRelativeMouseMode(bool relative);
 
     std::optional<input::Event> eventFromSDLEvent(const SDL_Event &sdlEvent) const;
     glm::ivec2 screenFromWindow(float x, float y) const;
     glm::vec2 windowFromScreen(int x, int y) const;
+    glm::vec2 windowUnitsPerScreenUnit(const glm::vec4 &area) const;
     glm::vec4 screenAreaInWindow() const;
     bool isOverScreen(float x, float y) const;
 };

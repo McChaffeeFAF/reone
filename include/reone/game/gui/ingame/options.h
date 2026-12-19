@@ -44,6 +44,11 @@ namespace game {
  * profile layouts; re-attaching all of that to upstream's pages is a port of
  * its own. Upstream's constructor and coversInGameMenu are kept so its
  * callers (InGameMenu, Game::openMainMenuOptions) build.
+ *
+ * MERGE-NOTE (sync 1219): upstream's focusFrontPage is kept, on our front
+ * page, for the same callers (InGameMenu::openOptions,
+ * Game::openMainMenuOptions). Its per-page focus, sounds, level keys and
+ * Escape live in upstream's pages, which ours does not have.
  */
 class OptionsMenu : public GameGUI {
 public:
@@ -54,6 +59,8 @@ public:
         _resRef = guiResRef(inGame ? "optionsingame" : "optionsmain");
     }
 
+    /** The front page comes up: an option takes the keyboard, the one under the pointer or else the first. */
+    void focusFrontPage();
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;

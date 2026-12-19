@@ -40,6 +40,7 @@
 #include "reone/system/exception/endofstream.h"
 #include "reone/system/exception/validation.h"
 #include "reone/system/logutil.h"
+#include "reone/system/profilezone.h"
 #include "reone/system/stream/memoryinput.h"
 #include "reone/system/threadutil.h"
 
@@ -317,7 +318,7 @@ static bool takesTga(const std::optional<ResourceSourceRef> &tga, const std::opt
 // A file that ends before its pixels do, or holds pixels in a form not
 // read, gives no texture, and says why.
 static void warnUnreadable(const std::string &resRef, const std::string &reason) {
-    warn("Texture " + reason + ": " + resRef, LogChannel::Graphics);
+    warn("Texture " + reason + ": " + resRef, LogChannel::Resources);
 }
 
 // Whether a texture's reader read it; when it could not, the log says why.
@@ -403,6 +404,8 @@ static bool isDrawnAsOneImage(TextureUsage usage, const Texture &texture) {
 
 std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage usage, ResourceReads &reads) {
     frameperf::Scope perfScope(frameperf::Phase::Resource, resRef);
+    R_PROFILE_ZONE("read texture");
+    R_PROFILE_ZONE_NAME(resRef);
     std::optional<Texture::Features> features;
     const auto tgaSource = reads.locate(_resources, ResourceId(resRef, ResType::Tga));
     const auto tpcSource = reads.locate(_resources, ResourceId(resRef, ResType::Tpc));
@@ -418,7 +421,11 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
 
     // The format taken first is read, and the other when it gives no
     // texture: a TPC that cannot be read leaves its TGA to be read in its
-    // place. A file that cannot be read says so as it is read.
+    // place. A file that cannot be read says so as it is read. So does one
+    // whose source cannot give its bytes, and the other format is read in
+    // its place the same way: the two are formats of one texture, and either
+    // source still answers only for its own format. What the original games
+    // do with a damaged texture file has not been observed.
     std::shared_ptr<Texture> texture;
     if (tgaFirst) {
         texture = readTga(_resources, resRef, usage, features, reads);
@@ -453,7 +460,7 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
         texture->setAnisotropy(std::max(1.0f, exp2f(static_cast<float>(_options.anisotropicFiltering))));
         texture->init();
     } else if (!tgaSource && !tpcSource) {
-        warn("Texture not found: " + resRef, LogChannel::Graphics);
+        warn("Texture not found: " + resRef, LogChannel::Resources);
         renderdiag::report("texture", resRef, "Texture not found: " + resRef);
     }
 

@@ -76,10 +76,10 @@ struct Uniwalk {
 
 /// State of a face for A* algorithm.
 struct AStarFace {
-    // Fixed width: the search state is initialised with memset(0xFF), so the
-    // all-ones pattern must be a valid value ("not visited yet").
+    // The search state is reset with assign(Unvisited) (upstream), which
+    // replaces our memset(0xFF) fix for the same undefined-enum-value bug.
     enum Flag : uint32_t {
-        Unvisited = UINT32_MAX,
+        Unvisited = 0,
         Open = 1,
         Closed = 2,
     };

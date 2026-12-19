@@ -17,6 +17,8 @@
 
 #include "reone/graphics/format/mdlmdxreader.h"
 
+#include <boost/core/bit.hpp>
+
 #include "reone/graphics/animation.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/model.h"
@@ -260,12 +262,16 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
     uint8_t shadow = _mdl.readByte();
     uint8_t beaming = _mdl.readByte();
     uint8_t render = _mdl.readByte();
-    _mdl.skipBytes(2); // unknown
+    uint8_t hiddenInHolograms = 0;
+    if (_tsl) {
+        _mdl.skipBytes(1 + 1 + 2 + 2); // dirt flag, padding, dirt texture and coordinate space
+        hiddenInHolograms = _mdl.readByte();
+        _mdl.skipBytes(3); // padding
+    } else {
+        _mdl.skipBytes(2); // unknown
+    }
     float totalArea = _mdl.readFloat();
     _mdl.skipBytes(4); // unknown
-    if (_tsl) {
-        _mdl.skipBytes(8);
-    }
     uint32_t offMdxData = _mdl.readUint32();
     uint32_t offVertices = _mdl.readUint32();
 
@@ -544,6 +550,7 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
     nodeMesh->transparency = static_cast<int>(transprencyHint);
     nodeMesh->render = static_cast<bool>(render);
     nodeMesh->shadow = static_cast<bool>(shadow);
+    nodeMesh->hiddenInHolograms = static_cast<bool>(hiddenInHolograms);
     nodeMesh->backgroundGeometry = static_cast<bool>(backgroundGeometry);
     nodeMesh->diffuseMap = std::move(diffuseMap);
     nodeMesh->lightmap = std::move(lightmap);
@@ -990,7 +997,7 @@ void MdlMdxReader::readQuaternionController(const ControllerKey &key,
             int rowTimeIdx = key.timeIndex + i;
             int rowDataIdx = key.dataIndex + i;
 
-            uint32_t temp = *reinterpret_cast<const uint32_t *>(&data[rowDataIdx]);
+            uint32_t temp = boost::core::bit_cast<uint32_t>(data[rowDataIdx]);
             float x = 1.0f - static_cast<float>(temp & 0x7ff) / 1023.0f;
             float y = 1.0f - static_cast<float>((temp >> 11) & 0x7ff) / 1023.0f;
             float z = 1.0f - static_cast<float>(temp >> 22) / 511.0f;

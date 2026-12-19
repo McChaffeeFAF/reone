@@ -49,6 +49,12 @@ public:
     /** The quest items panel has its title where the in-game menu's navigation is. */
     bool coversInGameMenu() const override { return _questItemsOpen; }
 
+    /**
+     * The journal opens in the sort last chosen; after a quest arrived or
+     * moved on, in order received for this opening alone, unless the lists
+     * are swapped while it shows.
+     */
+    void open();
     /** Reload the quest list from the journal. */
     void refresh();
     /** The quests the player read while the journal was shown are no longer new. */
@@ -68,6 +74,8 @@ private:
         Planet,
     };
 
+    /** The sort after the given one, from the last back to the first. */
+    static Sort nextSort(Sort sort);
 
     struct Controls {
         std::shared_ptr<gui::Button> BTN_EXIT;
@@ -99,12 +107,17 @@ private:
     struct Row {
         const Journal::Quest *quest;
         const resource::JRL::Category *category;
+        /** The quest's name as the journal holds it, which the name sort compares. */
         std::string name;
     };
 
     Controls _controls;
+    /** The sort shown. */
     Sort _sort {Sort::OrderReceived};
-    /** The list shows the completed quests rather than the active ones. */
+    /**
+     * The list shows the completed quests rather than the active ones, as
+     * the journal last showed (Journal::showsCompleted).
+     */
     bool _showCompleted {false};
     /** The plot ID of the quest whose entry is shown; empty for none. */
     std::string _shownQuest;
@@ -120,7 +133,10 @@ private:
     void onGUILoaded() override;
     void setSort(Sort sort);
     static void sortRows(std::vector<Row> &rows, Sort sort);
-    /** Show the completed quests in place of the active ones, or the other way round. */
+    /**
+     * Show the completed quests in place of the active ones, or the other way
+     * round; later openings keep the sort shown.
+     */
     void swapQuests();
     /** Name the list shown and its sort on the title, the swap and the sort buttons. */
     void updateListControls();
@@ -133,6 +149,7 @@ private:
     void openQuestItemsPanel();
     void closeQuestItemsPanel();
     void showQuestItemDescription(int row);
+    void onEntered(const std::string &control) override;
 
     void bindControls() {
         _controls.BTN_EXIT = findControl<gui::Button>("BTN_EXIT");

@@ -63,10 +63,13 @@ void Mesh::init() {
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint16_t), &indices[0], GL_STATIC_DRAW);
     }
 
-    // An empty MDL mesh carries a negative MDX vertex size: GL refuses a
-    // negative stride (GL_INVALID_VALUE), and there is nothing to read anyway.
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(0));
+    // A model mesh with no vertices has no position offset and a stride of -1
+    // (upstream); GL refuses a negative stride (GL_INVALID_VALUE), so it is
+    // clamped as well (ours).
+    if (_vertexLayout.offPosition != -1) {
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(0));
+    }
     if (_vertexLayout.offNormals != -1) {
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offNormals)));
@@ -136,6 +139,16 @@ void Mesh::update(const std::vector<Vertex> &vertices, const std::vector<Face> &
         }
     }
     glBindVertexArray(0);
+}
+
+void Mesh::streamVertexData(const std::vector<float> &data) {
+    checkMainThread();
+    if (data.empty()) {
+        return;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, _vboId);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void Mesh::deinit() {
@@ -222,6 +235,16 @@ void Mesh::draw(IStatistic &statistic) {
     glDrawElements(
         GL_TRIANGLES,
         static_cast<GLsizei>(3 * _faces.size()),
+        GL_UNSIGNED_SHORT,
+        nullptr);
+    statistic.incrementDrawCalls();
+}
+
+void Mesh::drawFaces(int count, IStatistic &statistic) {
+    glBindVertexArray(_vaoId);
+    glDrawElements(
+        GL_TRIANGLES,
+        static_cast<GLsizei>(3 * std::clamp(count, 0, static_cast<int>(_faces.size()))),
         GL_UNSIGNED_SHORT,
         nullptr);
     statistic.incrementDrawCalls();

@@ -17,7 +17,11 @@
 
 #include "frame.h"
 
+#include <wx/tglbtn.h>
+
 #include "reone/graphics/types.h"
+#include "reone/system/lognames.h"
+#include "reone/system/logspec.h"
 
 using namespace boost::program_options;
 
@@ -49,6 +53,17 @@ static std::vector<std::filesystem::path> steamWorkshopItems(const std::filesyst
         result.push_back(std::move(item.second));
     }
     return result;
+}
+
+// A log level as the launcher's lists show it, such as "Debug".
+static wxString levelLabel(LogSeverity severity) {
+    return wxString(logSeverityName(severity)).Capitalize();
+}
+
+// Where a log level sits in the launcher's lists, which follow logSeverities.
+static int levelIndex(LogSeverity severity) {
+    auto severities = logSeverities();
+    return static_cast<int>(std::find(severities.begin(), severities.end(), severity) - severities.begin());
 }
 
 LauncherFrame::LauncherFrame() :
@@ -326,50 +341,144 @@ LauncherFrame::LauncherFrame() :
 
     // Logging
 
+    // Entries the engine would skip, old numbers included, are left out here
+    // and so are gone once the configuration is saved.
+    auto logSpec = parseLogSpec(_config.logsev).spec;
+
     wxArrayString logSeverityChoices;
-    logSeverityChoices.Add("Debug");
-    logSeverityChoices.Add("Info");
-    logSeverityChoices.Add("Warning");
-    logSeverityChoices.Add("Error");
-    logSeverityChoices.Add("None");
+    for (auto severity : logSeverities()) {
+        logSeverityChoices.Add(levelLabel(severity));
+    }
 
-    auto labelLogSeverity = new wxStaticText(this, wxID_ANY, "Minimum Severity", wxDefaultPosition, wxDefaultSize);
+    auto labelLogSeverity = new wxStaticText(this, wxID_ANY, "Level", wxDefaultPosition, wxDefaultSize);
     _choiceLogSeverity = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, logSeverityChoices);
-    _choiceLogSeverity->SetSelection(_config.logsev);
-
-    wxArrayString logChannelChoices;
-    logChannelChoices.Add("Resources");
-    logChannelChoices.Add("Resources (verbose)");
-    logChannelChoices.Add("Graphics");
-    logChannelChoices.Add("Audio");
-    logChannelChoices.Add("GUI");
-    logChannelChoices.Add("Perception");
-    logChannelChoices.Add("Conversation");
-    logChannelChoices.Add("Combat");
-    logChannelChoices.Add("Script");
-    logChannelChoices.Add("Script (verbose)");
-    logChannelChoices.Add("Script (very verbose)");
+    _choiceLogSeverity->SetSelection(levelIndex(logSpec.defaultSeverity));
 
     auto labelLogChannels = new wxStaticText(this, wxID_ANY, "Channels", wxDefaultPosition, wxDefaultSize);
+    // The channels scroll, so the box keeps to the height of the columns
+    // beside it however many channels there are.
+    auto logChannelsWindow = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL);
+    // Three columns, a parent's toggle that shows or hides the rows under it,
+    // a channel's name and its dropdown, with gaps as wide as the borders
+    // around the window's other controls.
+    auto logChannelsSizer = new wxFlexGridSizer(3, wxSize(3, 3));
+    logChannelsSizer->AddGrowableCol(2);
+    auto channels = logChannels();
+    std::set<LogChannel> logChannelParents;
+    for (auto channel : channels) {
+        if (auto parent = logChannelParent(channel)) {
+            logChannelParents.insert(*parent);
+        }
+    }
+    struct LogChannelChildren {
+        wxToggleButton *toggle {nullptr};
+        std::vector<wxSizerItem *> cells;
+        bool open {false};
+    };
+    std::map<LogChannel, LogChannelChildren> logChannelChildren;
+    for (auto channel : channels) {
+        // The first choice writes nothing for the channel, so it follows the
+        // Level above, or its parent for a child.
+        auto parent = logChannelParent(channel);
+        wxArrayString choices;
+        choices.Add(parent ? wxString("Same as ") + logChannelName(*parent) : wxString("Default"));
+        for (const auto &label : logSeverityChoices) {
+            choices.Add(label);
+        }
+        auto choice = new wxChoice(logChannelsWindow, wxID_ANY, wxDefaultPosition, wxDefaultSize, choices);
+        // GTK's dropdowns take the wheel to change their selection. Here it
+        // scrolls the list, so scrolling past a channel leaves its level alone.
+        choice->Bind(wxEVT_MOUSEWHEEL, [this, logChannelsWindow](wxMouseEvent &event) {
+            if (event.GetWheelAxis() != wxMOUSE_WHEEL_VERTICAL) {
+                return;
+            }
+            _logChannelsWheelRotation += event.GetWheelRotation();
+            auto notches = _logChannelsWheelRotation / event.GetWheelDelta();
+            _logChannelsWheelRotation -= notches * event.GetWheelDelta();
+            int x = 0;
+            int y = 0;
+            logChannelsWindow->GetViewStart(&x, &y);
+            logChannelsWindow->Scroll(-1, y - notches * event.GetLinesPerAction());
+        });
+        auto own = logSpec.channelSeverities.find(channel);
+        choice->SetSelection(own != logSpec.channelSeverities.end() ? levelIndex(own->second) + 1 : 0);
+        // A child sits under its parent, named by the part after the dot.
+        wxString name(logChannelName(channel));
+        auto nameText = new wxStaticText(logChannelsWindow, wxID_ANY, parent ? name.AfterLast('.') : name);
+        auto nameFlags = wxSizerFlags(0).CenterVertical();
+        if (parent) {
+            nameFlags.DoubleBorder(wxLEFT);
+        }
+        wxSizerItem *toggleCell = nullptr;
+        if (logChannelParents.count(channel)) {
+            auto toggle = new wxToggleButton(logChannelsWindow, wxID_ANY, "+");
+            toggle->SetToolTip(wxString("Show the channels under ") + name);
+            toggle->MoveBeforeInTabOrder(choice);
+            auto toggleSide = choice->GetBestSize().y;
+            toggle->SetMinSize(wxSize(toggleSide, toggleSide));
+            toggleCell = logChannelsSizer->Add(toggle, wxSizerFlags(0).CenterVertical());
+            logChannelChildren[channel].toggle = toggle;
+        } else {
+            toggleCell = logChannelsSizer->Add(0, 0);
+        }
+        auto nameCell = logChannelsSizer->Add(nameText, nameFlags);
+        auto choiceCell = logChannelsSizer->Add(choice, wxSizerFlags(1).Expand());
+        if (parent) {
+            auto &children = logChannelChildren[*parent];
+            children.cells.insert(children.cells.end(), {toggleCell, nameCell, choiceCell});
+            if (own != logSpec.channelSeverities.end()) {
+                children.open = true;
+            }
+        }
+        _choiceLogChannels.emplace_back(channel, choice);
+    }
+    // An overlay scrollbar, as GTK and macOS draw them, sits over the rows, so
+    // the rows keep clear of one. The min width also leaves room for a classic
+    // scrollbar, which takes its width out of the window.
+    auto scrollbarWidth = wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, logChannelsWindow);
+    auto logChannelsWindowSizer = new wxBoxSizer(wxVERTICAL);
+    logChannelsWindowSizer->Add(logChannelsSizer, wxSizerFlags(1).Expand().Border(wxRIGHT, scrollbarWidth));
+    logChannelsWindow->SetSizer(logChannelsWindowSizer);
+    // One scroll unit is one row.
+    auto logChannelRowHeight = _choiceLogChannels.front().second->GetBestSize().y + logChannelsSizer->GetVGap();
+    logChannelsWindow->SetScrollRate(0, logChannelRowHeight);
+    // The height of four rows is arbitrary, a floor that keeps the list
+    // usable when the other columns are short.
+    logChannelsWindow->SetMinSize(
+        wxSize(logChannelsWindowSizer->GetMinSize().x + scrollbarWidth, 4 * logChannelRowHeight));
 
-    _checkListBoxLogChannels = new wxCheckListBox(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, logChannelChoices);
-    _checkListBoxLogChannels->Check(0, _config.logch & static_cast<int>(LogChannel::Resources));
-    _checkListBoxLogChannels->Check(1, _config.logch & static_cast<int>(LogChannel::Resources2));
-    _checkListBoxLogChannels->Check(2, _config.logch & static_cast<int>(LogChannel::Graphics));
-    _checkListBoxLogChannels->Check(3, _config.logch & static_cast<int>(LogChannel::Audio));
-    _checkListBoxLogChannels->Check(4, _config.logch & static_cast<int>(LogChannel::GUI));
-    _checkListBoxLogChannels->Check(5, _config.logch & static_cast<int>(LogChannel::Perception));
-    _checkListBoxLogChannels->Check(6, _config.logch & static_cast<int>(LogChannel::Conversation));
-    _checkListBoxLogChannels->Check(7, _config.logch & static_cast<int>(LogChannel::Combat));
-    _checkListBoxLogChannels->Check(8, _config.logch & static_cast<int>(LogChannel::Script));
-    _checkListBoxLogChannels->Check(9, _config.logch & static_cast<int>(LogChannel::Script2));
-    _checkListBoxLogChannels->Check(10, _config.logch & static_cast<int>(LogChannel::Script3));
+    // Children start hidden, so the list needs no scrollbar until its parents
+    // outgrow the box. A parent with a child given its own level starts open,
+    // so that level shows. The min width above counts every row, so opening a
+    // parent never needs more.
+    auto showLogChannelChildren = [](wxToggleButton *toggle, const std::vector<wxSizerItem *> &cells) {
+        for (auto cell : cells) {
+            cell->Show(toggle->GetValue());
+        }
+        toggle->SetLabel(toggle->GetValue() ? "-" : "+");
+    };
+    for (auto &[parent, children] : logChannelChildren) {
+        children.toggle->SetValue(children.open);
+        showLogChannelChildren(children.toggle, children.cells);
+        children.toggle->Bind(
+            wxEVT_TOGGLEBUTTON,
+            [showLogChannelChildren, logChannelsWindow, toggle = children.toggle, cells = std::move(children.cells)](wxCommandEvent &) {
+                showLogChannelChildren(toggle, cells);
+                logChannelsWindow->FitInside();
+            });
+    }
+
+    auto labelLogBacktraces = new wxStaticText(this, wxID_ANY, "Backtraces from", wxDefaultPosition, wxDefaultSize);
+    _choiceLogBacktraces = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, logSeverityChoices);
+    _choiceLogBacktraces->SetSelection(levelIndex(_config.logbacktraces));
 
     auto loggingSizer = new wxStaticBoxSizer(wxVERTICAL, this, "Logging");
     loggingSizer->Add(labelLogSeverity, wxSizerFlags(0).Expand());
     loggingSizer->Add(_choiceLogSeverity, wxSizerFlags(0).Expand());
     loggingSizer->Add(labelLogChannels, wxSizerFlags(0).Expand());
-    loggingSizer->Add(_checkListBoxLogChannels, wxSizerFlags(0).Expand());
+    loggingSizer->Add(logChannelsWindow, wxSizerFlags(1).Expand());
+    loggingSizer->Add(labelLogBacktraces, wxSizerFlags(0).Expand());
+    loggingSizer->Add(_choiceLogBacktraces, wxSizerFlags(0).Expand());
 
     // END Logging
 
@@ -422,8 +531,8 @@ void LauncherFrame::LoadConfiguration() {
         ("voicevol", value<int>()->default_value(_config.voicevol))       //
         ("soundvol", value<int>()->default_value(_config.soundvol))       //
         ("movievol", value<int>()->default_value(_config.movievol))       //
-        ("logsev", value<int>()->default_value(_config.logsev))           //
-        ("logch", value<int>()->default_value(_config.logch));
+        ("logsev", value<std::string>()->default_value(_config.logsev))   //
+        ("logbacktraces", value<std::string>()->default_value(logSeverityName(_config.logbacktraces)));
 
     variables_map vars;
     if (!std::filesystem::exists(kConfigFilename)) {
@@ -460,8 +569,9 @@ void LauncherFrame::LoadConfiguration() {
     _config.voicevol = vars["voicevol"].as<int>();
     _config.soundvol = vars["soundvol"].as<int>();
     _config.movievol = vars["movievol"].as<int>();
-    _config.logsev = vars["logsev"].as<int>();
-    _config.logch = vars["logch"].as<int>();
+    _config.logsev = vars["logsev"].as<std::string>();
+    // A value the engine skips shows as Error, the level the engine keeps then.
+    _config.logbacktraces = logSeverityFromName(vars["logbacktraces"].as<std::string>()).value_or(LogSeverity::Error);
 }
 
 void LauncherFrame::OnLaunch(wxCommandEvent &event) {
@@ -505,46 +615,13 @@ void LauncherFrame::SaveConfiguration() {
         "soundvol=",
         "movievol=",
         "logsev=",
+        "logbacktraces=",
+        // Older configurations have a logch line, dropped on save.
         "logch="};
 
     std::string resolution(_choiceResolution->GetStringSelection());
     std::vector<std::string> tokens;
     boost::split(tokens, resolution, boost::is_any_of("x"), boost::token_compress_on);
-
-    int logch = static_cast<int>(LogChannel::Global);
-    if (_checkListBoxLogChannels->IsChecked(0)) {
-        logch |= static_cast<int>(LogChannel::Resources);
-    }
-    if (_checkListBoxLogChannels->IsChecked(1)) {
-        logch |= static_cast<int>(LogChannel::Resources2);
-    }
-    if (_checkListBoxLogChannels->IsChecked(2)) {
-        logch |= static_cast<int>(LogChannel::Graphics);
-    }
-    if (_checkListBoxLogChannels->IsChecked(3)) {
-        logch |= static_cast<int>(LogChannel::Audio);
-    }
-    if (_checkListBoxLogChannels->IsChecked(4)) {
-        logch |= static_cast<int>(LogChannel::GUI);
-    }
-    if (_checkListBoxLogChannels->IsChecked(5)) {
-        logch |= static_cast<int>(LogChannel::Perception);
-    }
-    if (_checkListBoxLogChannels->IsChecked(6)) {
-        logch |= static_cast<int>(LogChannel::Conversation);
-    }
-    if (_checkListBoxLogChannels->IsChecked(7)) {
-        logch |= static_cast<int>(LogChannel::Combat);
-    }
-    if (_checkListBoxLogChannels->IsChecked(8)) {
-        logch |= static_cast<int>(LogChannel::Script);
-    }
-    if (_checkListBoxLogChannels->IsChecked(9)) {
-        logch |= static_cast<int>(LogChannel::Script2);
-    }
-    if (_checkListBoxLogChannels->IsChecked(10)) {
-        logch |= static_cast<int>(LogChannel::Script3);
-    }
 
     int winScaleSel = _choiceWinScale->GetSelection();
     auto winScaleSelStr = _choiceWinScale->GetString(winScaleSel).Mid(0, 3);
@@ -581,8 +658,15 @@ void LauncherFrame::SaveConfiguration() {
     _config.voicevol = _sliderVolumeVoice->GetValue();
     _config.soundvol = _sliderVolumeSound->GetValue();
     _config.movievol = _sliderVolumeMovie->GetValue();
-    _config.logsev = _choiceLogSeverity->GetSelection();
-    _config.logch = logch;
+    LogSpec logSpec;
+    logSpec.defaultSeverity = logSeverities().at(static_cast<size_t>(_choiceLogSeverity->GetSelection()));
+    for (const auto &[channel, choice] : _choiceLogChannels) {
+        if (choice->GetSelection() > 0) {
+            logSpec.channelSeverities.emplace(channel, logSeverities().at(static_cast<size_t>(choice->GetSelection() - 1)));
+        }
+    }
+    _config.logsev = formatLogSpec(logSpec);
+    _config.logbacktraces = logSeverities().at(static_cast<size_t>(_choiceLogBacktraces->GetSelection()));
 
     std::vector<std::string> lines;
 
@@ -629,7 +713,7 @@ void LauncherFrame::SaveConfiguration() {
     config << "soundvol=" << _config.soundvol << std::endl;
     config << "movievol=" << _config.movievol << std::endl;
     config << "logsev=" << _config.logsev << std::endl;
-    config << "logch=" << _config.logch << std::endl;
+    config << "logbacktraces=" << logSeverityName(_config.logbacktraces) << std::endl;
     for (auto &line : lines) {
         config << line << std::endl;
     }

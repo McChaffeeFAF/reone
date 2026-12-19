@@ -87,10 +87,13 @@ public:
     bool isTransparent() const;
     /** A lightsaber blade plane: additive, and part of the frame-buffer glow. */
     bool isGlowMesh() const;
+    /** Whether the mesh is drawn as a hologram, as its model is; a lightsaber's blade is not. */
+    bool isHologram() const;
     /**
      * A blended mesh writes its depth where it shows, as an opaque one does,
-     * so what it covers stays hidden; an additive one does not, and neither
-     * does a model drawn see-through or glowing under Force Sight.
+     * so what it covers stays hidden, and so does a hologram; an additive one
+     * does not, and neither does a model drawn see-through or glowing under
+     * Force Sight.
      */
     bool writesBlendedDepth() const;
 
@@ -99,6 +102,8 @@ public:
 
     void setMainTexture(std::shared_ptr<graphics::Texture> texture) override;
     void setEnvironmentMap(std::shared_ptr<graphics::Texture> texture) override;
+    float alpha() const { return _alpha; }
+    const glm::vec3 &selfIllumColor() const { return _selfIllumColor; }
     void setAlpha(float alpha) { _alpha = alpha; }
     void setSelfIllumColor(glm::vec3 color) { _selfIllumColor = std::move(color); }
     /**
@@ -110,6 +115,10 @@ public:
     /** Leaves the beam without a target; it is not drawn until it has one. */
     void clearProjectedBeamTarget();
     bool isProjectedBeam() const { return static_cast<bool>(_projectedBeam); }
+    /** The node this mesh's beam is cast from, if it has one. */
+    const SceneNode *projectedBeamTarget() const {
+        return _projectedBeam && _projectedBeam->target ? &_projectedBeam->target->get() : nullptr;
+    }
 
 private:
     /** A beam's target and the geometry it is rebuilt in each frame. */
@@ -161,12 +170,20 @@ private:
     struct DanglyVertex {
         glm::vec3 position {0.0f};
         glm::vec3 displacement {0.0f};
+        /** The displacement before the last step. */
+        glm::vec3 prevDisplacement {0.0f};
         glm::vec3 velocity {0.0f};
     };
 
     struct DanglyMesh {
         std::vector<DanglyVertex> vertices;
         glm::vec3 prevWorldPos {0.0f};
+        /** Whether the swing has stepped from a world position yet. */
+        bool started {false};
+        /** Seconds passed that the swing has not yet been stepped over. */
+        float pendingTime {0.0f};
+        /** How far into the next step the swing is drawn, from 0 to 1. */
+        float stepFraction {0.0f};
     } _dangly;
 
     struct SaberVertex {
@@ -187,8 +204,6 @@ private:
     float _alpha {1.0f};
     glm::vec3 _selfIllumColor {0.0f};
 
-    float _windTime {0.0f};
-
     /** The mesh's own alpha times its model's fade. */
     float effectiveAlpha() const;
 
@@ -202,6 +217,8 @@ private:
     bool isLightingEnabled() const;
     /** Adds \p texture to \p material as its main texture, at its current frame if it has frames. */
     void addMainTexture(graphics::Material &material, graphics::Texture &texture) const;
+    /** Adds the hologram texture to \p material, at its current frame if it has frames, when drawn as one. */
+    void addHologramTexture(graphics::Material &material) const;
     /** Where the saber blade's trail ends, in world space. */
     glm::mat4 saberTrailEnd() const;
     /** renderAt is drawing a glow-pass copy: a saber copy is not swept and does not move the sweep. */
@@ -211,6 +228,10 @@ private:
 
     void updateUVAnimation(float dt, const graphics::ModelNode::TriangleMesh &mesh);
     void updateDanglyAnimation(float dt, const graphics::ModelNode::Danglymesh &mesh);
+    /** Steps the swing \p steps times, the mesh's move since the last step going into the first. */
+    void stepDanglyAnimation(int steps, const graphics::ModelNode::Danglymesh &mesh);
+    /** One step of the swing, \p step seconds long. */
+    void swingDanglyMesh(float step, const glm::vec3 &objSpaceDeltaPos, const glm::vec3 &objSpaceWind, const graphics::ModelNode::Danglymesh &mesh);
     void updateSaberAnimation(float dt);
 
     // END Animation

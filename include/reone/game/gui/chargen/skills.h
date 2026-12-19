@@ -27,6 +27,8 @@
 #include "../../d20/skills.h"
 #include "../../gui.h"
 
+#include "panel.h"
+
 namespace reone {
 
 namespace gui {
@@ -43,30 +45,42 @@ class CreatureClass;
 
 class CharacterGeneration;
 
+/** A new character as it is levelled: under player character rules, not a droid, tagged as the player. */
 inline const LevellingCreature kNewCharacterLevelling {true, false, kObjectTagPlayer};
 
-class CharGenSkills : public GameGUI {
+class CharGenSkills : public CharGenPointsScreen {
 public:
     CharGenSkills(
         CharacterGeneration &charGen,
         Game &game,
         ServicesView &services) :
-        GameGUI(game, services),
+        CharGenPointsScreen(game, services),
         _charGen(charGen) {
         _resRef = guiResRef("skchrgen");
     }
 
+    /**
+     * Start the screen from the character's ranks. A new game starts every
+     * rank at zero with the first level's points; a level-up adds the new
+     * level's points to those left unspent before.
+     */
     void reset(bool newGame);
 
-    /** Spends the screen's points as the class recommends, taking back the changes made on it. */
-    void recommend();
-    /** The Recommended button (ours; harness build plans): recommend(). */
-    void applyRecommended() { recommend(); }
-    /** Accepts the ranks and goes on to the next step. */
+    /** The Recommended button (ours; harness build plans). */
+    void applyRecommended() { onRecommendedButtonClick(); }
+    /**
+     * Keeps the ranks and the unspent points and goes on to the next step,
+     * without the unspent-points question (ours: harness build plans).
+     */
     bool accept();
     int points() const { return _points; }
-    /** A click on the skill's plus button (harness build plans): false when the button is not shown. */
+    /**
+     * A click on the skill's plus button (harness build plans): selects the
+     * skill and raises it; false when the click would not raise it.
+     */
     bool addPoint(SkillType skill);
+
+    /** Selects the first skill's rank, as pointing at it does. */
 
     void selectFirstEntryForCapture();
 
@@ -124,15 +138,23 @@ private:
 
     CharacterGeneration &_charGen;
     CreatureAttributes _attributes;
+    /**
+     * Ranks and points the screen opened with. Ranks cannot be lowered below
+     * their starting values, and Recommended starts again from them.
+     */
+    std::map<SkillType, int> _startingRanks;
+    int _startingPoints {0};
     int _points {0};
-    /** The ranks and points the screen opened with. */
-    CreatureAttributes _startAttributes;
-    int _startPoints {0};
+    /** The total level the maximum ranks are measured by. */
     int _allocationLevel {1};
+    /** The creature levelled; a new character until the screen is reset. */
+    LevellingCreature _levelled {kNewCharacterLevelling};
     /** The feats the levelled creature's effects give it; none for a new character. */
     std::set<FeatType> _effectFeats;
-    /** The creature levelled, as the rules that refuse a raise see it. */
-    LevellingCreature _levelled {kNewCharacterLevelling};
+    /** The selected skill, which every minus and plus button changes. */
+    SkillType _focusedSkill {SkillType::ComputerUse};
+    /** The title the screen is authored with, shown outside a level-up. */
+    std::string _mainTitle;
 
     void onGUILoaded() override;
 
@@ -185,21 +207,40 @@ private:
         _controls.TRE_PLUS_BTN = findControl<gui::Button>("TRE_PLUS_BTN");
     }
 
+    /**
+     * Shows the points left, each skill's rank, each skill's minus while its
+     * rank is above its starting rank, and each skill's plus unless the
+     * creature may not raise the skill or its rank is the panel's maximum.
+     */
     void refreshControls();
+    /** Colour the rows, and describe the focused skill with its class skill status and cost. */
+    void refreshFocus();
     void updateCharacter();
 
-    /** @return whether the skill has a rank this screen placed, which minus can take back */
-    bool canDecreaseSkill(SkillType skill) const;
-    bool canIncreaseSkill(SkillType skill) const;
-    /** @return whether the creature levelled may not raise the skill at all */
+    /** Whether the creature levelled may not raise the skill. */
     bool isRestricted(SkillType skill) const;
+    /**
+     * The highest rank the panel offers for the skill: that of a class skill
+     * when the panel counts it as one (CreatureAttributes::isClassSkill),
+     * otherwise that of a cross-class skill.
+     */
+    int panelMaxSkillRank(SkillType skill) const;
 
-    int getPointCost(SkillType skill) const;
-
-    void onMinusButtonClick(SkillType skill);
-    void onPlusButtonClick(SkillType skill);
-    /** Pulses the row's name and points while the row is hovered, and describes its skill. */
-    void onSkillLabelSelectionChanged(SkillType skill, gui::Label &label, gui::Button &points, bool selected);
+    /** Spends the points again on the class's recommended skills, from the starting ranks. */
+    void onRecommendedButtonClick();
+    /**
+     * Lowers the selected skill a rank, down to its starting rank, refunding
+     * its cost.
+     */
+    void onMinusButtonClick() override;
+    /**
+     * Raises the selected skill a rank when it is below the panel's maximum
+     * and the points cover its cost, unless the skills screen refuses the
+     * skill (skillRaiseRefusal); otherwise names what is short.
+     */
+    void onPlusButtonClick() override;
+    /** Selects the row's skill. */
+    void onRowSelected(size_t index) override;
 };
 
 } // namespace game

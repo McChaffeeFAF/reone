@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <array>
+
 #include "reone/scene/render/pipeline.h"
 
 #include "fogproperties.h"
@@ -31,6 +33,7 @@
 #include "node/trigger.h"
 #include "node/walkmesh.h"
 #include "user.h"
+#include "windproperties.h"
 
 namespace reone {
 
@@ -143,6 +146,7 @@ class ISceneGraph {
 public:
     virtual ~ISceneGraph() = default;
 
+    /** Advances the scene and everything in it by \p dt seconds. */
     virtual void update(float dt) = 0;
 
     /**
@@ -155,6 +159,11 @@ public:
      */
     virtual void updateModelRoots(float dt) = 0;
     virtual void updatePresentation(float dt) = 0;
+    /**
+     * Advances the scene by \p dt seconds, but its models, grass and sounds by
+     * \p rootsDt, or not at all for none.
+     */
+    virtual void update(float dt, std::optional<float> rootsDt) = 0;
     virtual graphics::Texture &render(const glm::ivec2 &dim) = 0;
 
     /** The opaque depth of the last render() as a texture, when the pipeline keeps one. */
@@ -168,6 +177,15 @@ public:
     virtual void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) {}
 
     virtual void clear() = 0;
+    /**
+     * Lets go of the nodes this graph made that nothing outside it holds.
+     * Nodes point to one another only by pointer, so nodes joined that way
+     * go together or not at all: a model with its parts and attachments, an
+     * emitter with its particles, grass with its clusters, a beam with the
+     * node it is cast from. What the graph itself still points to, such as
+     * its camera, stays. Until then the graph keeps every node it made.
+     */
+    virtual void releaseUnheldNodes() = 0;
 
     /** Turns on or off the speed blur, which blends each frame with earlier ones. */
     virtual void setSpeedBlur(bool enabled) = 0;
@@ -306,6 +324,10 @@ public:
     virtual bool isFogEnabled() const = 0;
     virtual void setFog(FogProperties fog) = 0;
 
+    virtual void setWind(WindProperties wind) = 0;
+    /** The wind's velocity at a point, gusts included. */
+    virtual glm::vec3 windAt(const glm::vec3 &position) const = 0;
+
     virtual void setWalkableSurfaces(std::set<uint32_t> surfaces) = 0;
     virtual void setWalkcheckSurfaces(std::set<uint32_t> surfaces) = 0;
     virtual void setLineOfSightSurfaces(std::set<uint32_t> surfaces) = 0;
@@ -327,7 +349,6 @@ public:
     virtual void setRoomTest(std::weak_ptr<const RoomTest> test) = 0;
 
     virtual void setActiveCamera(CameraSceneNode *camera) = 0;
-    virtual void setUpdateRoots(bool update) = 0;
 
     virtual void setRenderAABB(bool render) = 0;
     virtual void setRenderWalkmeshes(bool render) = 0;
@@ -397,7 +418,8 @@ public:
         _resourceSvc(resourceSvc) {
     }
 
-    void update(float dt) override;
+    void update(float dt) override { update(dt, dt); }
+    void update(float dt, std::optional<float> rootsDt) override;
 
     /**
      * Choose the few lights that light each dynamic model (see
@@ -410,6 +432,19 @@ public:
     graphics::Texture &render(const glm::ivec2 &dim) override;
     graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
     void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) override;
+    /**
+     * Takes over \p other's render pipeline, and the size it was made for,
+     * leaving \p other none: rendering at that size makes no new one.
+     */
+    void takeRenderPipeline(SceneGraph &other);
+
+    using RenderPipelineSource = std::function<std::shared_ptr<IRenderPipeline>(RendererType, glm::ivec2)>;
+
+    /**
+     * Renders through the pipelines \p source hands out for each renderer
+     * and size, rather than through pipelines of its own.
+     */
+    void setRenderPipelineSource(RenderPipelineSource source) { _renderPipelineSource = std::move(source); }
 
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);
@@ -429,7 +464,6 @@ public:
     }
 
     void setActiveCamera(CameraSceneNode *camera) override { _activeCamera = camera; }
-    void setUpdateRoots(bool update) override { _updateRoots = update; }
 
     void setRenderAABB(bool render) override { _renderAABB = render; }
     void setRenderWalkmeshes(bool render) override { _renderWalkmeshes = render; }
@@ -438,6 +472,7 @@ public:
     // Roots
 
     void clear() override;
+    void releaseUnheldNodes() override;
 
     void setSpeedBlur(bool enabled) override { _frameEffects.speedBlur = enabled; }
     void setSpeedBlurRatio(float ratio) override { _frameEffects.speedBlurRatio = ratio; }
@@ -499,6 +534,13 @@ public:
     }
 
     // END Fog
+
+    // Wind
+
+    void setWind(WindProperties wind) override;
+    glm::vec3 windAt(const glm::vec3 &position) const override;
+
+    // END Wind
 
     // Shadows
 
@@ -584,7 +626,8 @@ private:
     resource::ResourceServices &_resourceSvc;
     resource::ResourceServices *_nodeResourceSvc {nullptr};
 
-    std::unique_ptr<IRenderPipeline> _renderPipeline;
+    RenderPipelineSource _renderPipelineSource;
+    std::shared_ptr<IRenderPipeline> _renderPipeline;
     glm::ivec2 _renderPipelineSize {0};
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */
@@ -596,13 +639,17 @@ private:
     float _trailFrameTime {0.0f};
     double _textureTime {0.0};
 
-    bool _updateRoots {true};
-
     bool _renderAABB {false};
     bool _renderWalkmeshes {false};
     bool _renderTriggers {false};
 
+    /** Every node the graph made, until releaseUnheldNodes lets it go. */
     std::set<std::shared_ptr<SceneNode>> _nodes;
+    /**
+     * The emitter or grass that made each particle and grass cluster, which
+     * keep them only by pointer and need not be their parent.
+     */
+    std::unordered_map<const SceneNode *, const SceneNode *> _makers;
 
     CameraSceneNode *_activeCamera {nullptr};
     std::vector<LightSceneNode *> _flareLights;
@@ -677,6 +724,25 @@ private:
 
     // END Fog
 
+    // Wind
+
+    /** How strong the wind is in each square, from 0 to 1. */
+    using WindField = std::array<std::array<float, kNumWindCells>, kNumWindCells>;
+
+    static WindField randomWindField();
+
+    void updateWind(float dt);
+
+    /** Ours: the per-frame half of update; rootsDt moves grass and sounds, none while held. */
+    void presentation(float dt, std::optional<float> rootsDt);
+
+    WindProperties _wind;
+    /** The wind passes from the first field to the second over each gust. */
+    std::array<WindField, 2> _windFields {};
+    float _gustTime {0.0f}; /**< seconds into the current gust */
+
+    // END Wind
+
     // Surfaces
 
     std::set<uint32_t> _walkableSurfaces;
@@ -739,7 +805,16 @@ private:
 
     void computeLightSpaceMatrices();
 
-    std::vector<LightSceneNode *> computeClosestLights(int count, const std::function<bool(const LightSceneNode &, float)> &pred) const;
+    /**
+     * Up to \p count lights that \p pred takes, given each one's squared
+     * distance to the camera, nearest first. If \p onGround, the distance is
+     * across the ground, lights go by their priority first, and in an area
+     * that lays floors over floors, a light that is not directional with a
+     * floor between it and the camera is left out.
+     */
+    std::vector<LightSceneNode *> computeClosestLights(int count, bool onGround, const std::function<bool(const LightSceneNode &, float)> &pred) const;
+    /** Whether a level walkmesh face lies between \p light and the camera. */
+    bool isFloorBetweenLightAndCamera(const LightSceneNode &light) const;
 
     template <class T, class... Params>
     std::shared_ptr<T> newSceneNode(Params... params) {

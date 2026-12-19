@@ -63,6 +63,11 @@ public:
      * (see standingFace).
      */
     static constexpr float kSharedEdgeTolerance = 0.001f;
+    /**
+     * A face whose normal's upward part is at least this lies within 45
+     * degrees of level.
+     */
+    static constexpr float kLevelCosine = 0.7071f;
 
     struct Face {
         uint32_t index {0};

@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <set>
 
 #include "reone/game/action/attackobject.h"
@@ -51,6 +52,7 @@
 #include "reone/game/gui/crafting.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/areaofeffect.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/encounter.h"
 #include "reone/game/object/item.h"
@@ -288,7 +290,7 @@ static Variable PrintString(const std::vector<Variable> &args, const RoutineCont
     // Transform
 
     // Execute
-    info(sString);
+    info(sString, LogChannel::Script);
     return Variable::ofNull();
 }
 
@@ -306,7 +308,7 @@ static Variable PrintFloat(const std::vector<Variable> &args, const RoutineConte
     char text[64];
     std::snprintf(text, sizeof(text), "%*.*f", width, decimals, fFloat);
     text[sizeof(text) - 1] = '\0';
-    info(text);
+    info(text, LogChannel::Script);
     return Variable::ofNull();
 }
 
@@ -507,7 +509,7 @@ static Variable SwitchPlayerCharacter(const std::vector<Variable> &args, const R
     std::shared_ptr<Creature> creature =
         nNPC == kNpcPlayer ? party.actualPlayer() : party.getAvailableMember(nNPC, true);
     if (!creature) {
-        warn("Party: NPC not found: " + std::to_string(nNPC));
+        warn("Party: NPC not found: " + std::to_string(nNPC), LogChannel::ScriptActions);
         return Variable::ofInt(0);
     }
 
@@ -613,20 +615,17 @@ static Variable GetTimeHour(const std::vector<Variable> &args, const RoutineCont
 
 static Variable GetTimeMinute(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    // An hour lasts Mod_MinPerHour minutes, so the minute within it runs from
-    // 0 to Mod_MinPerHour - 1.
-    uint32_t millisecondsPerHour = ctx.game.millisecondsPerWorldDay() / 24u;
-    return Variable::ofInt(static_cast<int>((ctx.game.worldTimeOfDay() % millisecondsPerHour) / 60000u));
+    return Variable::ofInt(static_cast<int>(ctx.game.worldTimeMinute()));
 }
 
 static Variable GetTimeSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    return Variable::ofInt(static_cast<int>((ctx.game.worldTimeOfDay() % 60000u) / 1000u));
+    return Variable::ofInt(static_cast<int>(ctx.game.worldTimeSecond()));
 }
 
 static Variable GetTimeMillisecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    return Variable::ofInt(static_cast<int>(ctx.game.worldTimeOfDay() % 1000u));
+    return Variable::ofInt(static_cast<int>(ctx.game.worldTimeMillisecondOfSecond()));
 }
 
 static Variable GetArea(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4070,9 +4069,8 @@ static Variable GetLastUsedBy(const std::vector<Variable> &args, const RoutineCo
     if (const Variable *usedBy = ctx.execution.findArg(ArgKind::LastUsedBy)) {
         return *usedBy;
     }
-    // Ours: outside OnUsed (a conversation the use started tests the user in
-    // its conditions: Kashyyyk's swoop, k_pkas_check2) the placeable's last
-    // user.
+    // Outside OnUsed, the placeable's last user: a conversation the use
+    // starts tests it in its conditions (Kashyyyk's swoop, k_pkas_check2).
     const Variable *callerArg = ctx.execution.findArg(ArgKind::Caller);
     auto caller = callerArg ? ctx.game.getObjectById(callerArg->objectId) : nullptr;
     if (caller && caller->type() == ObjectType::Placeable) {
@@ -4252,7 +4250,7 @@ static void doObjectAction(Creature &caller, const std::shared_ptr<Object> &obje
         break;
     }
     default:
-        debug(str(boost::format("Unsupported object action: %d") % static_cast<int>(action)), LogChannel::Script);
+        debug(LogChannel::ScriptActions, "Unsupported object action: %d", static_cast<int>(action));
         break;
     }
 }
@@ -4582,6 +4580,10 @@ static Variable AddJournalQuestEntry(const std::vector<Variable> &args, const Ro
 
     // Transform
     auto allowOverrideHigher = static_cast<bool>(bAllowOverrideHigher);
+    // A negative state counts as its size; the lowest int has none.
+    if (nState < 0 && nState != std::numeric_limits<int>::min()) {
+        nState = -nState;
+    }
 
     // Execute
     ctx.game.journal().addEntry(szPlotID, nState, allowOverrideHigher);
@@ -4727,7 +4729,7 @@ static Variable GetJournalQuestExperience(const std::vector<Variable> &args, con
     auto szPlotID = getString(args, 0);
 
     // Execute
-    return Variable::ofInt(ctx.game.journal().plotXP(szPlotID));
+    return Variable::ofInt(ctx.game.journal().questXP(szPlotID));
 }
 
 static Variable JumpToObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6373,7 +6375,7 @@ static Variable WriteTimestampedLogEntry(const std::vector<Variable> &args, cons
     // Transform
 
     // Execute
-    info(sLogEntry);
+    info(sLogEntry, LogChannel::Script);
     return Variable::ofNull();
 }
 
@@ -7475,7 +7477,7 @@ static Variable SetGoodEvilValue(const std::vector<Variable> &args, const Routin
 static Variable GetIsPoisoned(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto object = getObject(args, 0, ctx);
     const auto *creature = dyn_cast<Creature>(object.get());
-    return Variable::ofInt(creature && creature->activePoisonEffectId() != kUnassignedEffectId);
+    return Variable::ofInt(creature && creature->isPoisoned());
 }
 
 static Variable GetSpellTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7886,25 +7888,21 @@ static Variable GetRacialSubType(const std::vector<Variable> &args, const Routin
     auto creature = dyn_cast<Creature>(oTarget);
     return Variable::ofInt(creature ? static_cast<int>(creature->subrace()) : -1);
 }
-// Number globals are signed 8-bit values. IncrementGlobalNumber and
-// DecrementGlobalNumber are documented as failing with a warning when the
-// resulting amount would leave that domain, so a rejected call leaves the stored
-// value alone: it neither wraps nor clamps to the bound.
-static constexpr int kMinGlobalNumber = -128;
-static constexpr int kMaxGlobalNumber = 127;
 
-// Add a signed delta to a named number global, rejecting a result outside the
-// domain. Widened to 64-bit so that an extreme amount cannot overflow before the
-// bounds check decides the call.
+// Add a signed delta to a named number global. IncrementGlobalNumber and
+// DecrementGlobalNumber are documented as failing with a warning when the
+// result would leave a global number's range, so a rejected call leaves the
+// stored value alone: it neither wraps nor clamps to the bound. Widened to
+// 64-bit so that an extreme amount cannot overflow before the bounds check
+// decides the call.
 static void applyGlobalNumberDelta(
     const RoutineContext &ctx,
     const std::string &identifier,
     int64_t delta) {
 
     int64_t result = static_cast<int64_t>(ctx.game.getGlobalNumber(identifier)) + delta;
-    if (result < kMinGlobalNumber || result > kMaxGlobalNumber) {
-        debug(str(boost::format("Global number out of range: %s %d") % identifier % result),
-              LogChannel::Script);
+    if (result < Game::kMinGlobalNumber || result > Game::kMaxGlobalNumber) {
+        debug(LogChannel::ScriptActions, "Global number out of range: %s %d", identifier, result);
         return;
     }
     ctx.game.setGlobalNumber(identifier, static_cast<int>(result));
@@ -7995,9 +7993,9 @@ static Variable QueueMovie(const std::vector<Variable> &args, const RoutineConte
 }
 
 static Variable PlayMovieQueue(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute: the script waits for the movies, as at PlayMovie. Each queued
-    // movie keeps the skip setting it was queued with, whatever nAllowSkips
-    // says.
+    // Execute: the script waits for the movies, as at PlayMovie. Whether the
+    // queue may be skipped changes nothing; each movie keeps the skip setting
+    // it was queued with.
     if (ctx.game.playMovieQueue() && ctx.execution.yield) {
         *ctx.execution.yield = true;
     }

@@ -43,6 +43,12 @@ class AudioSource;
 
 }
 
+namespace gui {
+
+class SceneInitializer;
+
+}
+
 namespace game {
 
 class Creature;
@@ -97,6 +103,9 @@ public:
     bool wantsTextInput() const override;
     PresentationGUI *inputPage() override;
     OptionsPanels &optionsPanels() { return _optionsPanels; }
+protected:
+    /** A control clicks as it is clicked, but for the music page's Play, Loop, Stop and Next. */
+    void onClick(const std::string &control) override;
 
 private:
     friend class MainMenuTestAccess;
@@ -234,6 +243,12 @@ private:
     Campaign selectedCampaign() const;
     void startNewGame(Campaign campaign);
     void openLoadGame(Campaign campaign);
+    /**
+     * The settings of the 3D view's scene: the GUI view angle between the
+     * GUI clip planes, in the GUI room when the room loads, its particles
+     * already running as it opens.
+     */
+    gui::SceneInitializer newViewInitializer(scene::ISceneGraph &sceneGraph) const;
     void setup3DView();
     void setButtonColors(gui::Control &control);
     void startModuleSelection();

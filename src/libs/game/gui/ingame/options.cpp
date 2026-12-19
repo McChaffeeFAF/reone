@@ -95,6 +95,47 @@ void OptionsMenu::onGUILoaded() {
     }
 }
 
+// The front page comes up with an option holding the keyboard, lit: the one
+// under the pointer, or else the first (upstream's focusFrontPage). It is
+// called before the screen shows the page, whose opening then finds the
+// pointer's option already entered. Ours adds Content and Co-op to the options.
+void OptionsMenu::focusFrontPage() {
+    if (!_gui) {
+        return;
+    }
+    // First to last: the in-game menu's load and save before the pages, and
+    // its quit after them.
+    std::vector<std::shared_ptr<Button>> candidates;
+    if (_inGame) {
+        candidates.push_back(_controls.BTN_LOADGAME);
+        candidates.push_back(_controls.BTN_SAVEGAME);
+    }
+    for (const auto &button : {_controls.BTN_GAMEPLAY, _controls.BTN_FEEDBACK, _controls.BTN_AUTOPAUSE,
+                               _controls.BTN_GRAPHICS, _controls.BTN_SOUND}) {
+        candidates.push_back(button);
+    }
+    if (_inGame) {
+        candidates.push_back(_controls.BTN_QUIT);
+    }
+    candidates.push_back(findControl<Button>("BTN_CONTENT"));
+    candidates.push_back(_coopButton);
+    std::vector<std::shared_ptr<Button>> options;
+    for (const auto &button : candidates) {
+        if (button && button->isVisible() && !button->isDisabled()) {
+            options.push_back(button);
+        }
+    }
+    _gui->clearActiveControl();
+    _gui->hoverOnOpening(_game.pointerPosition());
+    if (options.empty()) {
+        return;
+    }
+    const auto hovered = std::find_if(options.begin(), options.end(), [](const auto &option) {
+        return option->isSelected();
+    });
+    _gui->selectActiveControl(hovered != options.end() ? **hovered : *options.front());
+}
+
 void OptionsMenu::addContentButton() {
     // Content toggles (content_toggles.md): one more button in the column, a
     // copy of the last authored one. K1's Co-op sits in the bottom bar, so

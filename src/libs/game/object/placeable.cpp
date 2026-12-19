@@ -295,6 +295,9 @@ void Placeable::loadAppearance() {
     sceneNode->setUser(*this);
     // A camera passes through a placeable whose appearance is not hit checked.
     sceneNode->setCameraPassesThrough(placeables->getInt(_appearance, "hitcheck", 0) == 0);
+    // The pointer passes through one that cannot be used, when its appearance
+    // ignores static hit checks.
+    sceneNode->setPointerPassesThrough(placeables->getInt(_appearance, "ignorestatichitcheck", 0) != 0);
     sceneNode->setDrawDistance(_game.options().graphics.drawDistance);
     if (_useTweakColor != 0) {
         sceneNode->setIllumination(resource::Gff::colorFromUint32(_tweakColor));
@@ -329,7 +332,7 @@ void Placeable::loadAppearance() {
 void Placeable::damage(
     int amount,
     const std::shared_ptr<Object> &damager) {
-    if (isDead() || _plot || _notBlastable) {
+    if (isDead() || _plot) {
         return;
     }
     if (amount <= 0) {
@@ -431,7 +434,7 @@ void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
             user = coop->scriptActor(user, _onUsed); // a player's creature counts as the PC
         }
     }
-    // Ours: the user is kept, so GetLastUsedBy answers after OnUsed too.
+    // The user is kept, so GetLastUsedBy answers after OnUsed too (both sides).
     _lastUsedBy = user;
     if (_onUsed.empty()) {
         return;
@@ -863,8 +866,9 @@ void Placeable::openInventory(Object &opener) {
     _open = true;
 }
 
-// The tag of the TSL container whose take-all shows each datapad taken.
-static constexpr char kDatapadShowingContainerTag[] = "lockertsfinv";
+// The tag of the TSL container whose take-all marks each datapad taken
+// shown without showing it.
+static constexpr char kDatapadQuietContainerTag[] = "lockertsfinv";
 
 void Placeable::closeInventory(Object &closer, bool takeAll) {
     if (!_open) {
@@ -872,11 +876,10 @@ void Placeable::closeInventory(Object &closer, bool takeAll) {
     }
     if (takeAll && &closer == _game.party().getLeader().get()) {
         for (const auto &moved : moveAllItemsTo(closer)) {
-            // In TSL each datapad taken is marked shown; one taken from the
-            // container that shows them has its text shown, unless it was
-            // shown before.
+            // In TSL a datapad taken has its text shown, unless it was shown
+            // before, and is marked shown; one container only marks them.
             if (_game.isTSL() && moved.item->itemType() == Item::kDatapadItemType) {
-                if (!boost::iequals(_tag, kDatapadShowingContainerTag)) {
+                if (boost::iequals(_tag, kDatapadQuietContainerTag)) {
                     moved.item->setLocalBoolean(Item::kDatapadShownBoolean, true);
                 } else if (!moved.item->getLocalBoolean(Item::kDatapadShownBoolean)) {
                     _game.showDatapad(*moved.item);
@@ -1030,7 +1033,33 @@ void Placeable::playDialogAnimation(int id, bool looping) {
     _openStateLoop = getPlaceableClip(_services.game.animations, kDefaultAnimationId);
 }
 
+void Placeable::playStuntAnimation(std::shared_ptr<graphics::Animation> animation, float scale, int id, bool looping) {
+    // A world-space animation of an animated cutscene holds the placeable.
+    if (holdsCutsceneAnimation()) {
+        return;
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (_isCorpse || !model) {
+        return;
+    }
+    setPlacedAtOrigin(isWorldSpaceCutClip(id));
+    AnimationProperties properties;
+    properties.flags = AnimationFlags::external | (looping ? AnimationFlags::loop : 0);
+    properties.scale = scale;
+    model->playAnimation(*animation, nullptr, properties);
+    _stuntAnimation = std::move(animation);
+    _shownAnimation = -1;
+    _openStateLoop = looping ? std::string() : getPlaceableClip(_services.game.animations, kDefaultAnimationId);
+}
+
 void Placeable::showStateAnimation() {
+    if (_stuntAnimation) {
+        if (auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode)) {
+            model->removeAnimation(_stuntAnimation->name());
+        }
+        _stuntAnimation.reset();
+        setPlacedAtOrigin(false);
+    }
     showAnimationLoop(_animation);
 }
 

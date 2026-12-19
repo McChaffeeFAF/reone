@@ -7,14 +7,16 @@ Requirements:
 * OpenGL 4.0-capable graphics driver
 
 Dependencies:
-* [Boost](https://www.boost.org/) ≥ 1.75 (Boost.JSON was [added in 1.75](https://www.boost.org/library/1.75.0/json/))
+* [Boost](https://www.boost.org/) ≥ 1.76 (Boost.Core's `bit_cast` was [added in 1.76](https://www.boost.org/doc/libs/1_76_0/libs/core/doc/html/core/bit.html))
   * Boost.Algorithm
+  * Boost.Core
   * Boost.Endian
   * Boost.Format
   * Boost.Functional
   * Boost.Exception
   * Boost.JSON
   * Boost.Program_options
+  * Boost.Stacktrace, for the backtraces in crash reports and error lines. With Boost 1.85 or later, its `stacktrace_from_exception` library also lets a crash report, or an error logged while an exception is handled, say where the exception was thrown, on Linux and with MSVC. Without it, and on macOS and MinGW, a crash report leaves that part out and an error line gives the stack it was logged from.
 * [SDL 3](https://www.libsdl.org/)
 * [GLM](https://glm.g-truc.net/) (bundled in `extern/glm`)
 * [glad](https://github.com/Dav1dde/glad) (bundled in `extern/glad`)
@@ -34,7 +36,7 @@ Bundled dependencies do not need to be installed separately. wxWidgets must incl
 1. Install Visual Studio 2019 or later
 1. Install CMake
 1. Install [vcpkg](https://github.com/microsoft/vcpkg)
-1. Install dependencies: `./vcpkg install --triplet x64-windows boost-algorithm boost-endian boost-format boost-functional boost-exception boost-program-options boost-json sdl3 openal-soft libmad ffmpeg wxwidgets gtest`
+1. Install dependencies: `./vcpkg install --triplet x64-windows boost-algorithm boost-endian boost-format boost-functional boost-exception boost-program-options boost-json boost-stacktrace sdl3 openal-soft libmad ffmpeg wxwidgets gtest`
 1. Generate project files: `cmake -B build -S . -A x64 -DCMAKE_TOOLCHAIN_FILE=[path to vcpkg]\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows`
 1. Build: `cmake --build build --config RelWithDebInfo`
 
@@ -96,3 +98,4 @@ OpenAL Soft is discovered automatically using `brew --prefix openal-soft`; the s
 |BUILD_NCSRUN|Build ncsrun executable|ON
 |ENABLE_MOVIE|Enable movie playback|ON
 |ENABLE_ASAN|Enable address sanitizer (MSVC, Clang)|OFF|
+|ENABLE_TRACY|Build with the Tracy profiler's client, see [Profiling](profiling.md)|OFF|

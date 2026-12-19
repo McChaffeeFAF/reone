@@ -296,6 +296,7 @@ class ModuleSnapshotBuilder;
 struct Race;
 struct AttackBonusBreakdown;
 struct DefenseBreakdown;
+struct EffectIconRow;
 struct DeflectionBreakdown;
 struct DamageBreakdown;
 struct PhysicalDamageBonus;
@@ -622,6 +623,8 @@ public:
     void update(float dt) override;
     /** Runs the action queue; with the clock stopped the frame takes no time, so nothing turns. */
     void runActions() override;
+    /** The area's update has yet to come to the creature this frame. */
+    bool isUpdateToCome() const;
     /**
      * The room, by its place in the area's layout, in which the creature's
      * ground was last found; -1 before any.
@@ -754,6 +757,8 @@ public:
     void removeEffectIcon(int icon);
     /** Ours (HUD effect icons): the effect icons shown, with how many effects show each. */
     const std::map<int, int> &effectIconCounts() const { return _effectIconCounts; }
+    /** The creature's effect icons (effecticon.2da rows), by ascending priority and then in the order applied. */
+    std::vector<EffectIconRow> effectIcons() const;
     /** Each damage shield of the creature strikes back at \p attacker. */
     void resolveDamageShields(Creature &attacker);
 
@@ -779,6 +784,13 @@ public:
      * partyModifiers counts the party terms.
      */
     int adjustedSpellForcePointCost(const Spell &spell, bool partyModifiers) const;
+    /**
+     * The Force point cost the abilities screen shows for \p spell: in TSL
+     * what a cast costs a party member; in KotOR the base cost times the
+     * alignment's multiplier, rounded to the nearest point, which can be a
+     * point more than a cast is charged.
+     */
+    int shownSpellForcePointCost(const Spell &spell) const;
     /** What the Force point cost of \p spell is worked out from; \p partyModifiers counts the party terms. */
     ForcePointCostTerms spellForcePointCostTerms(const Spell &spell, bool partyModifiers) const;
     /** Whether the power menu offers \p spell as ready against \p target, or why not. */
@@ -1171,6 +1183,11 @@ public:
     void followAbilityPool(const EffectInstance &effect, int previousMaximum);
 
     Alignment alignment() const;
+    /**
+     * Whether the creature is in an alignment group (iprp_aligngrp.2da) of an
+     * item property or effect; see Alignment.
+     */
+    bool isInAlignmentGroup(int group) const;
     RacialType racialType() const { return _race; }
     /** The creature's race: its names, ability adjustments and favoured class. */
     const Race &race() const;
@@ -1987,8 +2004,8 @@ public:
 
     /** Refresh the detection rolls when 20 s of play have passed since the last refresh. */
     void refreshPerceptionRolls();
-    /** Whether this creature spots a creature now, reporting a spotted hider. */
-    bool detectsBySight(const Creature &target, bool invisible) const;
+    /** Whether this creature spots a creature now; with \p report, a spotted hider goes to the message log. */
+    bool detectsBySight(const Creature &target, bool invisible, bool report) const;
     /** Whether this creature hears a creature now, through what lies between them; a silenced one is never heard. */
     bool detectsBySound(const Creature &target, bool invisible) const;
     /** Whether a creature this one attacks is one it has detected. */
@@ -2007,8 +2024,10 @@ public:
     void setScriptAILevel(int level);
     /** Returns to the priority the script changed. */
     void resetScriptAILevel();
-    /** Whether a priority-0 creature is still skipping its full perception pass. */
-    bool throttlesPerceptionPass();
+    /** Seconds a priority-0 creature waits past the interval before a full perception pass. */
+    float perceptionDelay() const { return _aiLevel == 0 ? _perceptionDelay : 0.0f; }
+    /** Draws a priority-0 creature's wait for its next full perception pass. */
+    void drawPerceptionDelay();
 
     float perceptionPassTime() const { return _perceptionPassTime; }
     void setPerceptionPassTime(float time) { _perceptionPassTime = time; }
@@ -2129,6 +2148,8 @@ public:
      */
     bool isUnableToReact() const;
     EffectId activePoisonEffectId() const { return _activePoisonEffectId; }
+    /** Whether a poison effect holds the creature. */
+    bool isPoisoned() const { return _activePoisonEffectId != kUnassignedEffectId; }
     void setActivePoisonEffectId(EffectId id) { _activePoisonEffectId = id; }
     void clearActivePoisonEffectId(EffectId id) {
         if (_activePoisonEffectId == id) {
@@ -2209,6 +2230,12 @@ public:
             return passed && passed.get() == &other;
         });
     }
+    /**
+     * Whether the last navigateTo call ended the walk short of its destination,
+     * against a wall in the way (a door included) or a creature, rather than by
+     * arriving.
+     */
+    bool walkEndedShort() const { return _walkEndedShort; }
     void resetBlockingCreature() {
         _avoidance.blocker.reset();
         _avoidance.blockerPosition = glm::vec3(0.0f);
@@ -2289,7 +2316,9 @@ public:
      * keeps the two-weapon terms of a melee attack. The hand-specific
      * modifiers counted are the queried hand's: the off hand's for a melee
      * off hand, else the on hand's, except that TSL counts the off hand's for
-     * any off hand and the unarmed ones without a right-hand weapon.
+     * any off hand and the unarmed ones without a right-hand weapon. While a
+     * combat round is under way, the hand of the round's last resolved attack
+     * is counted instead.
      */
     AttackBonusBreakdown getHandAttackBonusBreakdown(
         bool ranged,
@@ -2323,6 +2352,12 @@ public:
     DefenseBreakdown getDefenseBreakdown(std::optional<std::reference_wrapper<const Creature>> attacker, int damageFlags, bool touch = false) const;
     int getDefense(std::optional<std::reference_wrapper<const Creature>> attacker, int damageFlags) const;
     int getDefense() const;
+    /** TSL: Battle Precognition's positive Wisdom modifier while no armour with base Defense is worn. */
+    int battlePrecognitionDefenseBonus() const;
+    /** The Defense the character sheet shows: the general Defense with Battle Precognition. */
+    int sheetDefense() const;
+    /** The Defense increase effects' amounts less the decrease effects', uncapped. */
+    int getArmorClassEffectTotal() const;
     /** Ordinary ranged defense consumes the same permission as active saber throws. */
     bool canParryRangedWeapon(const Creature &shooter, int damageFlags, bool &canReturn) const;
     /**
@@ -2350,6 +2385,8 @@ public:
     int k2ContentSaveBonus(std::optional<std::reference_wrapper<const Object>> versus) const;
     /** The creature owns the K2 merge's Grey feat. */
     bool hasGreyFeat() const;
+    /** What effects add to \p save against anything. */
+    int getSavingThrowEffectBonus(SavingThrow save) const;
     /** Add \p delta to the creature's own bonus to \p save. */
     void modifySavingThrowBonus(SavingThrow save, int delta);
     /**
@@ -2552,12 +2589,11 @@ public:
     /**
      * A party member enters party combat mode from its own live attempted
      * target and leaves it once nothing keeps it there. \p storedCreature is
-     * the creature stored as this member's last target, \p carriedObject the
-     * object other than a creature last stored by this or an earlier member
-     * in combat mode; the leader also holds while a dead target is held.
-     * Returns true when the member left combat mode.
+     * the creature stored as this member's last target; the leader also holds
+     * while a dead target is held. Returns true when the member left combat
+     * mode.
      */
-    bool updatePartyCombatMode(const Creature *storedCreature, const Object *carriedObject, bool holdDeadTarget);
+    bool updatePartyCombatMode(const Creature *storedCreature, bool holdDeadTarget);
     void clearCurrentAttackTarget() { _combatState.attackTarget.reset(); }
     /**
      * At a round's end the creature forgets its attack and spell targets,
@@ -2662,8 +2698,10 @@ public:
     std::optional<std::pair<std::shared_ptr<Item>, size_t>> itemForPower(int spellId) const;
     /**
      * The object whose inventory holds the creature's items: the player
-     * character for a party member when \p useParty, and while the inventory
-     * menu shows a character; the creature itself otherwise.
+     * character for a party member when \p useParty; in TSL also for any
+     * creature while the equipment page browses a companion; in KotOR also,
+     * when \p useParty, for the roster companion the equipment page browses.
+     * The creature itself otherwise.
      */
     const Object &itemRepositoryOwner(bool useParty = true) const;
 
@@ -3030,6 +3068,8 @@ private:
     int _appearanceBeforeDisguise {0};
     bool _disguised {false};
     bool _useBackupHead {false};
+    /** Whether it is shown as a hologram (TSL). */
+    bool _hologram {false};
     Gender _gender {Gender::Male};
     /** The portraits.2da row; none for a portrait named by its resref. */
     std::optional<int> _portraitId;
@@ -3202,6 +3242,8 @@ private:
     int _refusedSteps {0}; // frames the current walk took no step (navigateTo's report)
     /** The last walk whose barrier-only refusal was logged (destination, path target), so each is logged once. */
     std::optional<std::pair<glm::vec3, uint32_t>> _loggedBarrierRefusal;
+    /** See walkEndedShort. */
+    bool _walkEndedShort {false};
     /** The path under way walks all the way onto its destination. */
     bool _walksOntoPoint {false};
     /**
@@ -3299,7 +3341,8 @@ private:
     bool _throwParryBlocked {false};
     EffectId _internalStateEffectId {0};
     EffectId _activeStateRootId {0};
-    std::map<int, int> _effectIconCounts;
+    /** Each effect icon shown and how many effects hold it, in the order the icons are shown. */
+    std::vector<std::pair<int, int>> _effectIconCounts;
     CombatState _combatState;
     std::weak_ptr<Action> _currentCombatAction;
     bool _partyCombatMode {false};
@@ -3396,7 +3439,7 @@ private:
     float _cloakRemovalTime {0.0f};
     int _aiLevel {1};
     int _savedAILevel {-1};
-    int _perceptionThrottle {0};
+    float _perceptionDelay {0.0f};
     /** Heartbeat interval (ms), and whether a level-0 creature passed over its last due heartbeat. */
     int _heartbeatInterval {3000};
     bool _heartbeatSkipped {false};
@@ -3725,6 +3768,8 @@ private:
     int effectiveAbilityModifierWith(const CreatureAttributes &attributes, Ability ability) const;
     /** The Dexterity modifier \p modifier as the rules use it (getDexterityModifier). */
     int dexterityModifierWith(int modifier, bool armourCapped) const;
+    /** Battle Precognition's Defense with \p attributes and the Wisdom modifier \p wisdomModifier. */
+    int battlePrecognitionDefenseBonusWith(const CreatureAttributes &attributes, int wisdomModifier) const;
     /** Whether a live bonus feat effect gives the creature the feat. */
     bool hasBonusFeatEffect(FeatType feat) const;
 
@@ -3836,6 +3881,8 @@ private:
      */
     void setAnimationSource(AnimationSource source);
     void playTopFireForgetAnimation();
+    /** Whether a one-shot of the animation ID plays or waits in the fire-and-forget queue. */
+    bool isOneShotPlayingOrQueued(int id) const;
     /**
      * Whether a flourish plays as the one-shot or waits in the fire-and-forget
      * queue, or the draw layer a flourish plays while moving is still on.

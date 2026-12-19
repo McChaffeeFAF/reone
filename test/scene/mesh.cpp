@@ -89,10 +89,10 @@ struct MeshFixture {
         return mesh;
     }
 
-    void build() {
+    void build(ModelUsage usage = ModelUsage::Creature) {
         model = std::make_shared<Model>("some_model", 0, rootNode,
                                         std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
-        node = std::make_shared<ModelSceneNode>(model, ModelUsage::Creature, *scene,
+        node = std::make_shared<ModelSceneNode>(model, usage, *scene,
                                                 graphicsModule.services(),
                                                 audioModule.services(),
                                                 resourceModule.services());
@@ -103,6 +103,30 @@ struct MeshFixture {
         auto sceneNode = node->getNodeByName(name);
         return *static_cast<MeshSceneNode *>(sceneNode);
     }
+};
+
+// Records the transform and bones of the last skinned draw.
+class SkinnedDrawRecorder : public IRenderPass {
+public:
+    glm::mat4 transform {1.0f};
+    std::vector<glm::mat4> bones;
+
+    void drawSkinned(Mesh &, Material &, const glm::mat4 &transform, const glm::mat4 &, const std::vector<glm::mat4> &bones) override {
+        this->transform = transform;
+        this->bones = bones;
+    }
+
+    void draw(Mesh &, Material &, const glm::mat4 &, const glm::mat4 &) override {}
+    void drawDangly(Mesh &, Material &, const glm::mat4 &, const glm::mat4 &, const std::vector<glm::vec4> &) override {}
+    void drawSaber(Mesh &, Material &, const glm::mat4 &, const glm::mat4 &, const glm::mat4 &) override {}
+    void drawBillboard(Texture &, const glm::vec4 &, const glm::mat4 &, const glm::mat4 &, std::optional<float>) override {}
+    void drawParticles(Texture &, FaceCullMode, bool, float, const glm::ivec2 &, const std::vector<ParticleInstance> &) override {}
+    void drawProjectedBeam(Mesh &, const glm::mat4 &, const glm::mat4 &, const glm::vec4 &) override {}
+    void drawGrass(float, float, const glm::vec3 &, bool, Texture &, std::optional<std::reference_wrapper<Texture>> &, const std::vector<GrassInstance> &) override {}
+    void drawAABB(const std::vector<glm::vec4> &) override {}
+    void drawImage(Texture &, const glm::ivec2 &, const glm::ivec2 &, glm::vec4, glm::mat3x4, ImageAlphaMode, int) override {}
+    void drawQuad(const glm::ivec2 &, const glm::ivec2 &, glm::vec4) override {}
+    void drawImages(Texture *, const std::vector<ImageQuad> &, glm::vec4, ImageAlphaMode, int) override {}
 };
 
 } // namespace
@@ -133,6 +157,35 @@ TEST(MeshSceneNode, should_cull_mesh_without_any_diffuse_texture) {
     EXPECT_FALSE(mesh.shouldRender());
 }
 
+// The arch over a swoop track's finish line is room geometry that names no
+// texture: it shows in its material's colour.
+TEST(MeshSceneNode, should_render_a_rooms_mesh_without_a_diffuse_texture_in_white) {
+    // given
+    MeshFixture fixture;
+    auto white = std::make_shared<Texture>("white", TextureType::TwoDim, Texture::Properties());
+    EXPECT_CALL(fixture.graphicsModule.textureRegistry(), get(TextureName::white2dRgb)).WillRepeatedly(Return(white));
+    fixture.addMesh(1, "arch", "");
+    fixture.build(ModelUsage::Room);
+
+    // when
+    auto &mesh = fixture.meshNode("arch");
+
+    // then
+    EXPECT_TRUE(mesh.shouldRender());
+}
+
+TEST(MeshSceneNode, should_cast_a_shadow_from_a_minigame_models_mesh_only_if_it_is_marked_to) {
+    // given
+    MeshFixture fixture;
+    fixture.addMesh(1, "body", "v_superbike")->shadow = true;
+    fixture.addMesh(2, "cockpit", "lmg_hud01")->shadow = false;
+    fixture.build(ModelUsage::Minigame);
+
+    // then
+    EXPECT_TRUE(fixture.meshNode("body").shouldCastShadows());
+    EXPECT_FALSE(fixture.meshNode("cockpit").shouldCastShadows());
+}
+
 TEST(MeshSceneNode, should_render_mesh_whose_diffuse_texture_is_supplied_at_runtime) {
     // given
     MeshFixture fixture;
@@ -161,6 +214,25 @@ TEST(MeshSceneNode, should_cull_mesh_with_render_flag_off_despite_runtime_textur
     EXPECT_FALSE(fixture.meshNode("body_g").shouldRender());
 }
 
+TEST(MeshSceneNode, should_cull_mesh_at_an_alpha_of_a_thousandth_or_below) {
+    // A mesh keyed below zero would otherwise take light away, if additive.
+    const std::vector<std::pair<float, bool>> alphas {{-1.0f, false}, {0.0f, false}, {0.0005f, false}, {0.001f, false}, {0.002f, true}, {1.0f, true}};
+    for (const auto &[alpha, rendered] : alphas) {
+        SCOPED_TRACE(alpha);
+        // given
+        MeshFixture fixture;
+        fixture.addMesh(1, "body_g", "c_mk1_drd");
+        fixture.build();
+        auto &mesh = fixture.meshNode("body_g");
+
+        // when
+        mesh.setAlpha(alpha);
+
+        // then
+        EXPECT_EQ(rendered, mesh.shouldRender());
+    }
+}
+
 TEST(MeshSceneNode, should_cull_aabb_mesh_despite_runtime_texture) {
     // given
     MeshFixture fixture;
@@ -173,6 +245,29 @@ TEST(MeshSceneNode, should_cull_aabb_mesh_despite_runtime_texture) {
 
     // then
     EXPECT_FALSE(fixture.meshNode("walkmesh_g").shouldRender());
+}
+
+TEST(MeshSceneNode, should_blend_a_hologram_without_a_shadow_and_leave_out_the_meshes_hidden_in_one) {
+    // given
+    MeshFixture fixture;
+    fixture.addMesh(1, "body_g", "some_texture")->shadow = true;
+    fixture.addMesh(2, "hair_g", "some_texture")->hiddenInHolograms = true;
+    fixture.build();
+    auto &body = fixture.meshNode("body_g");
+    auto &hair = fixture.meshNode("hair_g");
+    EXPECT_FALSE(body.isTransparent());
+    EXPECT_TRUE(body.shouldCastShadows());
+    EXPECT_TRUE(hair.shouldRender());
+
+    // when
+    fixture.node->setHologramTexture(fixture.texture);
+
+    // then
+    EXPECT_TRUE(body.shouldRender());
+    EXPECT_TRUE(body.isTransparent());
+    EXPECT_TRUE(body.writesBlendedDepth());
+    EXPECT_FALSE(body.shouldCastShadows());
+    EXPECT_FALSE(hair.shouldRender());
 }
 
 TEST(MeshSceneNode, should_propagate_runtime_texture_to_every_mesh_of_a_model) {
@@ -190,4 +285,45 @@ TEST(MeshSceneNode, should_propagate_runtime_texture_to_every_mesh_of_a_model) {
     // then
     EXPECT_TRUE(fixture.meshNode("torso_g").shouldRender());
     EXPECT_TRUE(fixture.meshNode("head_g").shouldRender());
+}
+
+TEST(MeshSceneNode, should_place_skinned_vertices_by_their_bones_when_the_skin_node_is_animated) {
+    // given a skin node turned half a turn about z at rest, like a creature
+    // body, and a bone above it
+    MeshFixture fixture;
+    const glm::quat skinRest = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+    auto bone = std::make_shared<ModelNode>(1, "bone", glm::vec3(0.0f, 0.0f, 1.0f),
+                                            glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, fixture.rootNode.get());
+    fixture.rootNode->addChild(bone);
+    auto skinNode = std::make_shared<ModelNode>(2, "skin", glm::vec3(0.0f), skinRest, true, fixture.rootNode.get());
+    auto skinMesh = std::make_shared<ModelNode::TriangleMesh>();
+    skinMesh->diffuseMap = "some_texture";
+    skinMesh->mesh = std::make_shared<Mesh>(std::vector<Mesh::Vertex>(), Mesh::VertexLayout(), std::vector<Mesh::Face>());
+    skinMesh->skin = std::make_shared<ModelNode::Skin>();
+    skinMesh->skin->boneSerial = {0};
+    skinMesh->skin->boneNodeNumber = {1};
+    skinMesh->skin->boneMatrices = {glm::inverse(glm::inverse(skinNode->localTransform()) * bone->localTransform())};
+    skinNode->setMesh(skinMesh);
+    fixture.rootNode->addChild(skinNode);
+    fixture.build();
+    auto &skin = fixture.meshNode("skin");
+    auto &boneNode = *fixture.node->getNodeByNumber(1);
+
+    // when an animation turns the skin node off its rest, by an arbitrary
+    // angle large enough to tell from rounding
+    skin.setLocalTransform(glm::mat4_cast(skinRest * glm::angleAxis(glm::radians(7.0f), glm::vec3(0.0f, 0.0f, 1.0f))));
+    SkinnedDrawRecorder pass;
+    skin.render(pass);
+
+    // then the vertices go where the bone puts them, whatever the skin node's own pose
+    ASSERT_FALSE(pass.bones.empty());
+    // Arbitrary, but off the z axis so that a turn about z moves it.
+    const glm::vec4 vertex(0.5f, 0.25f, 0.0f, 1.0f);
+    // Float rounding over a few matrix products.
+    const float tolerance = 1e-5f;
+    const glm::vec4 drawn = pass.transform * pass.bones[0] * vertex;
+    const glm::vec4 expected = boneNode.absoluteTransform() * skinMesh->skin->boneMatrices[0] * vertex;
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_NEAR(expected[i], drawn[i], tolerance) << "component " << i;
+    }
 }

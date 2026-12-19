@@ -17,11 +17,14 @@
 
 #include "reone/game/gui/map.h"
 
+#include <cmath>
+
 #include "reone/game/areamapstate.h"
 #include "reone/game/coopchat.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/waypoint.h"
 #include "reone/graphics/context.h"
@@ -55,16 +58,20 @@ static constexpr float kMinimapMapHeight = 256.0f;
 static constexpr float kFogBlotCells = 4.0f;
 
 /** The orange the map marks a companion in. */
-static const glm::vec3 kCompanionColor {1.0f, 0.5f, 0.0f};
+static const glm::vec3 kCompanionColor {0.98f, 0.45f, 0.0f};
+
+/** The leader's arrow on the map screen. */
+static constexpr char kMapArrowResRef[] = "mm_barrow";
+
+/** The image the map screen shows for an area without a map. */
+static constexpr char kStandInMapResRef[] = "lbl_mapm28aa";
 
 Map::Map(Game &game, ServicesView &services) :
     _game(game),
     _services(services) {
-    if (game.isTSL()) {
-        _arrowResRef = "mm_barrow_p";
-    } else {
-        _arrowResRef = "mm_barrow";
-    }
+    // TSL's minimap has an arrow of its own; its map screen, and both of
+    // KotOR's maps, draw the map screen's.
+    _minimapArrowResRef = game.isTSL() ? "mm_barrow_p" : kMapArrowResRef;
 }
 
 void Map::load(const std::string &area) {
@@ -74,13 +81,17 @@ void Map::load(const std::string &area) {
 void Map::retireRuntimeSession() {
     _areaTexture.reset();
     _selectedNote.reset();
+    _hoveredNote.reset();
 }
 
 void Map::loadTextures(const std::string &area) {
     _areaTexture = _services.resource.textures.get(AreaMapState::imageResRef(area), TextureUsage::AreaMap);
 
     if (!_arrowTexture) {
-        _arrowTexture = _services.resource.textures.get(_arrowResRef, TextureUsage::GUI);
+        _arrowTexture = _services.resource.textures.get(kMapArrowResRef, TextureUsage::GUI);
+    }
+    if (!_minimapArrowTexture) {
+        _minimapArrowTexture = _services.resource.textures.get(_minimapArrowResRef, TextureUsage::GUI);
     }
     if (!_noteTexture) {
         _noteTexture = _services.resource.textures.get("whitetarget", TextureUsage::GUI);
@@ -101,7 +112,18 @@ const AreaMapState *Map::mapState() const {
 void Map::render(Mode mode, const glm::vec4 &bounds, float scale, float pulsingAlpha) {
     // While the party's map is disabled (TSL), nothing is drawn; the map screen
     // shows static through its own control.
-    if (isDisabled() || !isLoaded()) {
+    if (isDisabled()) {
+        return;
+    }
+    // An area without a map shows the stand-in image on the map screen, with
+    // nothing over it, and no minimap.
+    if (!mapState()) {
+        if (mode == Mode::Default) {
+            renderStandIn(bounds);
+        }
+        return;
+    }
+    if (!isLoaded()) {
         return;
     }
     // The minimap follows the party leader, so without one it shows nothing.
@@ -111,7 +133,7 @@ void Map::render(Mode mode, const glm::vec4 &bounds, float scale, float pulsingA
     const glm::vec4 rect(mapRect(mode, bounds, scale));
     _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
         renderScissored(bounds, [&]() {
-            renderArea(rect);
+            renderArea(*_areaTexture, rect);
             renderFog(bounds, rect);
             renderNotes(mode, rect, scale);
             renderParty(mode, rect, scale, pulsingAlpha);
@@ -149,20 +171,35 @@ bool Map::isDisabled() const {
     return _game.isTSL() && _game.party().isMapDisabled();
 }
 
-void Map::renderArea(const glm::vec4 &rect) {
+void Map::renderStandIn(const glm::vec4 &bounds) {
+    if (!_standInLoaded) {
+        _standInTexture = _services.resource.textures.get(kStandInMapResRef, TextureUsage::AreaMap);
+        _standInLoaded = true;
+    }
+    if (!_standInTexture) {
+        return;
+    }
+    _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
+        renderScissored(bounds, [&]() { renderArea(*_standInTexture, bounds); });
+    });
+}
+
+void Map::renderArea(graphics::Texture &texture, const glm::vec4 &rect) {
     // The image keeps its own proportions, scaled so its height spans the
     // map. KotOR's images are wider than the map they carry, and the empty
     // strip past the map's right edge falls outside the frame.
-    const float width = rect[3] * _areaTexture->width() / _areaTexture->height();
+    const float width = rect[3] * texture.width() / texture.height();
 
     glm::mat4 transform(1.0f);
     transform = glm::translate(transform, glm::vec3(rect[0], rect[1], 0.0f));
     transform = glm::scale(transform, glm::vec3(width, rect[3], 1.0f));
 
     // The map is drawn in the blending its texture's TXI asks for.
-    drawImageQuad(_services.graphics, *_areaTexture, transform, glm::vec4(1.0f), ShaderProgramId::mvpTexture);
+    drawImageQuad(_services.graphics, texture, transform, glm::vec4(1.0f), ShaderProgramId::mvpTexture);
 }
 
+// The blots are drawn together, in one draw while they fit one, each placed
+// on whole pixels, its edges rounded.
 void Map::renderFog(const glm::vec4 &bounds, const glm::vec4 &rect) {
     auto state = mapState();
     const float cellWidth = rect[2] / state->gridWidth();
@@ -170,6 +207,7 @@ void Map::renderFog(const glm::vec4 &bounds, const glm::vec4 &rect) {
     const float blotWidth = cellWidth * kFogBlotCells;
     const float blotHeight = cellHeight * kFogBlotCells;
 
+    _fogQuads.clear();
     for (int gridY = 0; gridY <= state->gridHeight(); ++gridY) {
         for (int gridX = 0; gridX <= state->gridWidth(); ++gridX) {
             if (state->isCellExplored(gridX, gridY)) {
@@ -183,21 +221,23 @@ void Map::renderFog(const glm::vec4 &bounds, const glm::vec4 &rect) {
                 centerY - 0.5f * blotHeight > bounds[1] + bounds[3]) {
                 continue;
             }
-            // The blot carries its own colour: a dark centre crossed by the
-            // grid lines that neighbouring blots join up into a lattice. It
-            // is drawn untinted, and through the plain textured program, so
-            // that its soft edge survives being magnified to cell size.
-            renderMarker(
-                glm::vec4(
-                    centerX - 0.5f * blotWidth,
-                    centerY - 0.5f * blotHeight,
-                    blotWidth,
-                    blotHeight),
-                *_fogTexture,
-                glm::vec4(1.0f),
-                ShaderProgramId::mvpTexture);
+            const int left = static_cast<int>(std::lround(centerX - 0.5f * blotWidth));
+            const int top = static_cast<int>(std::lround(centerY - 0.5f * blotHeight));
+            const int right = static_cast<int>(std::lround(centerX + 0.5f * blotWidth));
+            const int bottom = static_cast<int>(std::lround(centerY + 0.5f * blotHeight));
+            _fogQuads.push_back(ImageQuad {{left, top}, {right - left, bottom - top}});
         }
     }
+    if (_fogQuads.empty() || !_fogTexture) {
+        return;
+    }
+    // The blot carries its own colour: a dark centre crossed by the grid
+    // lines that neighbouring blots join up into a lattice. It is drawn
+    // untinted, and through the plain textured program, so that its soft
+    // edge survives being magnified to cell size.
+    auto &graphics = _services.graphics;
+    drawImages(graphics.context, graphics.uniforms, graphics.shaderRegistry, graphics.meshRegistry, graphics.statistic,
+               _fogTexture.get(), _fogQuads, glm::vec4(1.0f), false, 0);
 }
 
 // A disabled map shows no notes.
@@ -244,15 +284,18 @@ void Map::renderNotes(Mode mode, const glm::vec4 &rect, float scale) {
     if (mode != Mode::Default) {
         return;
     }
-    const glm::vec3 selectedColor(_game.isTSL() ? kTSLGUIColorHilight : kGUIColorHilight);
-    const glm::vec3 color(_game.isTSL() ? kTSLGUIColorBase : kGUIColorBase);
+    // The selected note, and a note under the pointer, are lit: KotOR's in
+    // yellow over blue, TSL's in its bonus orange over its text green.
+    const bool tsl = _game.isTSL();
+    const glm::vec3 litColor(tsl ? kTSLColorBonus : kK1ColorYellow);
+    const glm::vec3 color(tsl ? kTSLColorNewText : kK1ColorBlue);
 
     for (const auto &marker : noteMarkers(rect, scale)) {
-        const bool selected = marker.waypoint == _selectedNote;
+        const bool lit = marker.waypoint == _selectedNote || marker.waypoint == _hoveredNote;
         renderMarker(
             marker.bounds,
             *_noteTexture,
-            glm::vec4(selected ? selectedColor : color, 1.0f),
+            glm::vec4(lit ? litColor : color, 1.0f),
             ShaderProgramId::mvpIcon);
     }
 }
@@ -310,9 +353,11 @@ void Map::renderParty(Mode mode, const glm::vec4 &rect, float scale, float pulsi
         }
     }
 
-    // A party with no leader has no arrow.
+    // A party with no leader has no arrow, nor does a game without the
+    // arrow's art.
     auto leader = party.getLeader();
-    if (!leader) {
+    const auto &arrow = mode == Mode::Minimap ? _minimapArrowTexture : _arrowTexture;
+    if (!leader || !arrow) {
         return;
     }
     auto mapPos = state->toMapPosition(glm::vec2(leader->position()));
@@ -337,7 +382,7 @@ void Map::renderParty(Mode mode, const glm::vec4 &rect, float scale, float pulsi
     // On the map screen the arrow pulses; on the minimap it is steady.
     const float alpha = mode == Mode::Default ? pulsingAlpha : 1.0f;
 
-    drawImageQuad(_services.graphics, *_arrowTexture, transform, glm::vec4(1.0f, 1.0f, 1.0f, alpha), ShaderProgramId::mvpIcon);
+    drawImageQuad(_services.graphics, *arrow, transform, glm::vec4(1.0f, 1.0f, 1.0f, alpha), ShaderProgramId::mvpIcon);
 }
 
 // A marker is drawn in the blending its texture's TXI asks for.

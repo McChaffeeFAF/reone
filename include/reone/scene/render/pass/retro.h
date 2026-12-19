@@ -78,7 +78,7 @@ public:
 
     void drawParticles(graphics::Texture &texture,
                        graphics::FaceCullMode faceCulling,
-                       bool premultipliedAlpha,
+                       bool additive,
                        float cutout,
                        const glm::ivec2 &gridSize,
                        const std::vector<ParticleInstance> &particles) override;
@@ -90,6 +90,8 @@ public:
 
     void drawGrass(float radius,
                    float quadSize,
+                   const glm::vec3 &selfIllumColor,
+                   bool affectedByFog,
                    graphics::Texture &texture,
                    std::optional<std::reference_wrapper<graphics::Texture>> &lightmap,
                    const std::vector<GrassInstance> &instances) override;
@@ -106,6 +108,13 @@ public:
 
     void drawQuad(const glm::ivec2 &position, const glm::ivec2 &scale, glm::vec4 color) override;
 
+    /** Draws the quads together (graphics::drawImages). */
+    void drawImages(graphics::Texture *texture,
+                    const std::vector<graphics::ImageQuad> &quads,
+                    glm::vec4 color,
+                    ImageAlphaMode alphaMode,
+                    int frame) override;
+
 private:
     graphics::GraphicsOptions &_options;
     graphics::IContext &_context;
@@ -116,8 +125,6 @@ private:
     graphics::IUniforms &_uniforms;
 
     void applyMaterialToLocals(const graphics::Material &material, graphics::LocalUniforms &locals);
-
-    int materialFeatureMask(const graphics::Material &material) const;
 
     void withMaterialAppliedToContext(const graphics::Material &material, std::function<void(graphics::ShaderProgram &)> block);
 };

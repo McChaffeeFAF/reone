@@ -454,9 +454,10 @@ void CraftingPanel::showCreateList() {
         creatable.available = table->getInt(stocked.row, skillColumn()) <= leader->getUnopposedSkillRank(skill);
         const size_t i = _creatable.size();
         auto entry = listEntry(_game, *creatable.item, static_cast<int>(i), itemFrameTexture(creatable.item->stackSize()));
-        // An entry the leader can make lights in the upgrade text colour and
-        // one the leader can't make is greyed. The count is in the entry's
-        // text colour.
+        // An entry the leader can make is drawn in the upgrade text colour,
+        // its hilight too, and its text takes the highlight colour while
+        // selected; one the leader can't make is greyed. The count is in the
+        // entry's text colour.
         if (creatable.available) {
             entry.textColor = kTSLColorUpgradeText;
             entry.hilightColor = kTSLColorUpgradeText;
@@ -1181,14 +1182,9 @@ static constexpr int kLightsaberSecondCrystalSlot = 2;
 // The button of a KotOR ranged weapon's first slot.
 static constexpr char kK1RangedFirstSlotButton[] = "BTN_UPGRADE41";
 
-// The 3D view: the light model whose hooks hold the camera and the item, the
-// room it stands in, its view angle and clip planes, and the turn of an item
-// standing on no hook.
+// The 3D view: the light model whose hooks hold the camera and the item, and
+// the turn of an item standing on no hook.
 static constexpr char kUpgradeLightModel[] = "upgitem_light";
-static constexpr char kGUIRoomModel[] = "gui3d_room";
-static constexpr float kItemViewAngle = 22.726f;
-static constexpr float kItemViewClipPlaneNear = 0.1f;
-static constexpr float kItemViewClipPlaneFar = 10000.0f;
 static constexpr float kItemSpinDegreesPerSecond = -70.0f;
 // Two base items, the stun baton and the blaster carbine, have hooks of their
 // own beside their item type's.
@@ -1568,7 +1564,6 @@ void ItemUpgradePanel::build3DViews() {
         _lightsaberView.light.reset();
         return;
     }
-    const auto roomModel = models.get(kGUIRoomModel);
     auto build = [&](ItemView &view, const gui::Label &control) {
         _services.scene.graphs.reset(view.sceneName);
         auto &graph = _services.scene.graphs.get(view.sceneName);
@@ -1576,9 +1571,9 @@ void ItemUpgradePanel::build3DViews() {
         const auto &extent = control.extent();
         SceneInitializer {graph}
             .aspect(extent.width / static_cast<float>(extent.height))
-            .depth(kItemViewClipPlaneNear, kItemViewClipPlaneFar)
-            .perspective(glm::radians(kItemViewAngle))
-            .room(roomModel ? graph.newModel(roomModel, ModelUsage::Room) : nullptr)
+            .depth(kGUIViewClipNear, kGUIViewClipFar)
+            .perspective(glm::radians(kGUIViewAngle))
+            .room(newGUIRoom(graph, models))
             .modelSupplier([light](ISceneGraph &) { return light; })
             .invoke();
         view.light = std::move(light);
