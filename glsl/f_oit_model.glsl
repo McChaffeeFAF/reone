@@ -6,6 +6,7 @@
 #include "i_hologram.glsl"
 #include "i_math.glsl"
 #include "i_lighting.glsl"
+#include "i_luma.glsl"
 #include "i_normalmap.glsl"
 #include "i_oit.glsl"
 

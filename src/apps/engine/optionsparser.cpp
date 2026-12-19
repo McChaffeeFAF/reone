@@ -18,6 +18,7 @@
 #include "optionsparser.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -216,6 +217,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("envnonstreaming", value<bool>()->default_value(options->audio.unstreamedReverb), "reverb unstreamed 3D sounds")       //
         ("logbacktraces", value<std::string>()->default_value(backtraceSeverity), "least severe log level with a backtrace")    //
         ("logsev", value<std::string>()->default_value(formatLogSpec(options->logging.spec)), "log levels, such as info or info,script=trace") //
+        ("logch", value<int>(), "ignored: the old log channel mask, still passed by scripted runs; use logsev") //
         ("renderdiag", value<bool>()->default_value(true), "keep render diagnostics (warnings, once per problem) on when logsev raises the default above warn, unless logsev names their channel");
 
     // Tier 2 features: one boolean key each (graphicsFeatureToggles).
@@ -388,7 +390,16 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->audio.voices3D = vars["voices3d"].as<int>();
     options->audio.streamedReverb = vars["envstreaming"].as<bool>();
     options->audio.unstreamedReverb = vars["envnonstreaming"].as<bool>();
-    auto parsedSpec = parseLogSpec(vars["logsev"].as<std::string>());
+    // Ours: scripted runs still pass the old numeric logsev (0 debug, 1 info,
+    // 2 warn, 3 error, 4 none) and a logch channel mask. The number is read
+    // as that level; the mask is accepted and ignored, as every channel now
+    // logs at the spec's level.
+    auto logsev = vars["logsev"].as<std::string>();
+    static const std::array<const char *, 5> kNumericLogSeverities {"debug", "info", "warn", "error", "off"};
+    if (logsev.size() == 1 && logsev[0] >= '0' && logsev[0] <= '4') {
+        logsev = kNumericLogSeverities[logsev[0] - '0'];
+    }
+    auto parsedSpec = parseLogSpec(logsev);
     options->logging.spec = parsedSpec.spec;
     for (const auto &warning : parsedSpec.warnings) {
         options->logging.warnings.push_back("Skipped in logsev: " + warning);
