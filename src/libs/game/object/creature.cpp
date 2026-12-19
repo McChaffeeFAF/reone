@@ -14826,7 +14826,7 @@ void Creature::updateCombatHandover(float dt) {
     }
     // Cancel Combat's hold lasts until the player orders something again or
     // the fight is out of sight.
-    if (_combatHeld && (hasUserActionsPending() || _dead || !seesLiveEnemy())) {
+    if (_combatHeld && (hasQueuedUserAction() || _dead || !seesLiveEnemy())) {
         _combatHeld = false;
     }
     // A player's hand: the host's leader, or a creature a co-op client

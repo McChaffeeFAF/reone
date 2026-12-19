@@ -309,8 +309,9 @@ TEST(NssCompiler, starting_conditional_leaves_its_result_for_the_caller) {
     EXPECT_EQ(1, run("int StartingConditional() { return 1; }").value);
     EXPECT_EQ(0, run("int StartingConditional() { return 0; }").value);
     EXPECT_EQ(42, run("int g = 40;\nint StartingConditional() { g += 2; return g; }").value);
-    EXPECT_EQ(-1, run("void main() { }").value) << "a void main leaves nothing";
-    EXPECT_EQ(-1, run("int g = 3;\nvoid main() { g++; }").value) << "not even with globals";
+    // Upstream (50f7f6fe3) reports 0 for a run that leaves no result.
+    EXPECT_EQ(0, run("void main() { }").value) << "a void main leaves nothing";
+    EXPECT_EQ(0, run("int g = 3;\nvoid main() { g++; }").value) << "not even with globals";
 }
 
 // Action parameters ----------------------------------------------------------------------------

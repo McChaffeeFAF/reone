@@ -594,6 +594,12 @@ public:
 
     /** An attack, power or item use the player ordered waits on the object's round or is under way. */
     bool hasUserActionsPending() const;
+    /**
+     * Ours (Cancel Combat's hold, auto-combat): whether the queue holds any
+     * action the player ordered, a walk included. Upstream's
+     * hasUserActionsPending now answers for combat orders only.
+     */
+    bool hasQueuedUserAction() const;
 
     std::shared_ptr<Action> getCurrentAction() const;
 

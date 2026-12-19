@@ -305,9 +305,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
         if (!k1HudParityKeys()) {
             return false;
         }
-        if (_hud) {
-            _hud->activateTargetAction(static_cast<int>(action) - static_cast<int>(KeyAction::TargetLeftAct));
-        }
+        // Upstream's key path (09842d299): with Shift held the key steps
+        // its column instead of taking its entry.
+        pressTargetActionKey(static_cast<int>(action) - static_cast<int>(KeyAction::TargetLeftAct));
         return true;
     case KeyAction::PersonalPowerAct:
     case KeyAction::PersonalMedicalAct:
@@ -316,9 +316,7 @@ bool Game::dispatchKeyAction(KeyAction action) {
         if (!k1HudParityKeys()) {
             return false;
         }
-        if (_hud) {
-            _hud->activatePersonalAction(static_cast<int>(action) - static_cast<int>(KeyAction::PersonalPowerAct));
-        }
+        pressPersonalActionKey(static_cast<int>(action) - static_cast<int>(KeyAction::PersonalPowerAct));
         return true;
     case KeyAction::DefaultAction:
         if (_module) {

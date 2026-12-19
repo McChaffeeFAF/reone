@@ -1503,6 +1503,8 @@ TEST(MinigameSession, the_turret_offset_wraps_on_an_infinite_axis) {
     spec.player.tunnelInfinite = glm::vec3(0.0f, 0.0f, 1.0f);
     MinigameSession session(host);
     session.load(spec, MinigameTrack::fixed(glm::vec3(0.0f)), {}, {});
+    // Upstream: the area's tunnel takes effect as the session starts.
+    session.start();
     session.setPlayerOffset(glm::vec3(80.0f, 0.0f, 370.0f));
     EXPECT_FLOAT_EQ(session.offset().x, 45.0f);
     EXPECT_FLOAT_EQ(session.offset().z, 10.0f);

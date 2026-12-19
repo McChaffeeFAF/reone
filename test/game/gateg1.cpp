@@ -300,10 +300,11 @@ TEST(GateG1Creature, destroyable_flags) {
     harness.callAs(henchman, "SetIsDestroyable", {Variable::ofInt(0), Variable::ofInt(0), Variable::ofInt(1)});
     EXPECT_FALSE(henchman->isDestroyable());
 
-    // A corpse with nothing to loot is still selectable when flagged.
+    // Upstream (f2cb67bd0): a dead creature is never picked by the pointer,
+    // whatever its DeadSelectable flag; its body bag is.
     henchman->damage(1, nullptr);
     ASSERT_TRUE(henchman->isDead());
-    EXPECT_TRUE(henchman->isSelectable());
+    EXPECT_FALSE(henchman->isSelectable());
 }
 
 // T4: retired GateG1Creature.lightsaber_override_persists: upstream keeps no override state; SetLightsaberPowered powers the hand items at once through Creature::overrideLightsabers.

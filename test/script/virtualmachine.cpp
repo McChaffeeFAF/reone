@@ -694,8 +694,9 @@ TEST(VirtualMachine, should_abort_run_over_instruction_budget) {
     // when
     auto result = machine.run();
 
-    // then: aborted before the final CONSTI 7
-    EXPECT_EQ(-1, result);
+    // then: aborted before the final CONSTI 7; upstream returns 0 for a run
+    // that leaves no result
+    EXPECT_EQ(0, result);
 }
 
 TEST(VirtualMachine, should_end_endless_loop_and_give_next_run_fresh_budget) {
@@ -709,7 +710,7 @@ TEST(VirtualMachine, should_end_endless_loop_and_give_next_run_fresh_budget) {
     auto next = VirtualMachine(makeStraightLine(kMaxInstructionsPerRun), std::make_unique<ExecutionContext>()).run();
 
     // then
-    EXPECT_EQ(-1, looped);
+    EXPECT_EQ(0, looped);
     EXPECT_EQ(7, next);
 }
 
@@ -745,7 +746,7 @@ TEST(VirtualMachine, should_describe_call_sites_of_a_run_ended_for_too_many_inst
     auto calls = machine.describeRecentCalls();
 
     // then: three instructions before the loop, four a turn of it
-    EXPECT_EQ(-1, result);
+    EXPECT_EQ(0, result);
     const int loopInstructions = kMaxInstructionsPerRun - 3;
     const int loopCalls = loopInstructions / 4 + (loopInstructions % 4 >= 2 ? 1 : 0);
     EXPECT_EQ("0013 GetNearestCreature(5) -> 9755 x1; 0024 GetDistanceBetween(1) -> 35.500000 x" + std::to_string(loopCalls),
@@ -778,8 +779,10 @@ TEST(VirtualMachine, should_compare_a_tag_regardless_of_case_and_other_strings_e
     EXPECT_EQ(1, compare(Variable::ofTagString("HK47"), "HK47", InstructionType::EQUALSS));
     EXPECT_EQ(0, compare(Variable::ofTagString("T3M4"), "t3m4", InstructionType::NEQUALSS));
     EXPECT_EQ(1, compare(Variable::ofTagString("Carth"), "Bastila", InstructionType::NEQUALSS));
-    EXPECT_EQ(0, compare(Variable::ofString("Name"), "name", InstructionType::EQUALSS));
-    EXPECT_EQ(1, compare(Variable::ofString("Name"), "name", InstructionType::NEQUALSS));
+    // Upstream (de62ad786): scripts compare every string without the case of A to Z.
+    EXPECT_EQ(1, compare(Variable::ofString("Name"), "name", InstructionType::EQUALSS));
+    EXPECT_EQ(0, compare(Variable::ofString("Name"), "name", InstructionType::NEQUALSS));
+    EXPECT_EQ(0, compare(Variable::ofString("Name"), "Other", InstructionType::EQUALSS));
 }
 
 TEST(Variable, a_copied_tag_string_stays_a_tag) {

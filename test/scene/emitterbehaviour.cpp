@@ -429,7 +429,11 @@ TEST(EmitterBehaviour, VC_E_flag_affected_by_wind_drifts_with_the_area_wind) {
     f.emitter->affectedByWind = true;
     f.rest(ControllerTypes::birthrate, 1.0f);
     auto &emitter = f.build();
-    f.graph->setWindPower(2.0f);
+    // Upstream's area wind field (61f39aca3) carries the particles now; its
+    // gust field scales the velocity by up to 1, so blow hard.
+    WindProperties wind;
+    wind.velocity = glm::vec3(100.0f, 0.0f, 0.0f);
+    f.graph->setWind(wind);
     f.graph->update(0.0f);
     f.sceneModel->signalEvent("detonate");
     auto particle = f.particles(emitter).front();

@@ -52,15 +52,19 @@ TEST(OITParticleShader, lightening_particle_adds_its_colour_weighted_by_its_text
     auto shader = readShader("f_oit_particles.glsl");
     ASSERT_FALSE(shader.empty());
 
-    auto alpha = shader.find("float objectAlpha = uParticles[fragInstanceID].color.a * mainTexSample.a;");
+    // Fork: a lighten particle goes to the glow sum (a 4-norm max in
+    // f_oit_blend) rather than upstream's additive target, weighted by the
+    // particle's and the texture's alpha all the same.
     auto additive = shader.find("if (isFeatureEnabled(FEATURE_ADDITIVE)) {");
-    auto writeAdded = shader.find("fragAdditive = vec4(objectColor * objectAlpha, 0.0);");
+    auto glow = shader.find(
+        "vec3 glow = uParticles[fragInstanceID].color.rgb * mainTexColor * mainTexSample.a * uParticles[fragInstanceID].color.a");
+    auto writeGlow = shader.find("fragColor2 = vec4(0.0, glow.r, glow.g, 1.0 - exp(-glow.b));");
 
-    EXPECT_NE(std::string::npos, alpha);
     EXPECT_NE(std::string::npos, additive);
-    EXPECT_NE(std::string::npos, writeAdded);
-    EXPECT_LT(alpha, additive);
-    EXPECT_LT(additive, writeAdded);
+    EXPECT_NE(std::string::npos, glow);
+    EXPECT_NE(std::string::npos, writeGlow);
+    EXPECT_LT(additive, glow);
+    EXPECT_LT(glow, writeGlow);
 
     // The old path replaced the texture's alpha with its colour's luminance,
     // which filled out each particle's square round the galaxy map's sun.

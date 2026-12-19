@@ -8773,15 +8773,24 @@ TEST(WorldClock, the_world_lives_through_the_time_no_pause_or_menu_held_it) {
     game.update(.125f);
     EXPECT_EQ(250u, lived());
 
+    // Ours: a menu holds the world only with GameOptions::pauseInMenus on;
+    // by default (and in co-op) the world runs on under it.
+    auto &pauseInMenus = fixture.engine.options().game.pauseInMenus;
+    const bool pausedInMenus = std::exchange(pauseInMenus, true);
     TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::Container));
     game.update(.125f);
     game.update(.5f);
     EXPECT_EQ(250u, lived());
     TestGameModule::setCurrentScreen(game, static_cast<int>(Game::Screen::InGame));
+    // Ours: the fixed ticks take a menu's hold as the frame runs, and the
+    // world lives through the whole frame the menu closed before. Upstream
+    // instead owes the menu's first frame (125) and gives none of this one
+    // (375 here, then 500); its menu catch-up is not ported to the ticks.
     game.update(.5f);
-    EXPECT_EQ(375u, lived());
+    EXPECT_EQ(750u, lived());
     game.update(.125f);
-    EXPECT_EQ(500u, lived());
+    EXPECT_EQ(875u, lived());
+    pauseInMenus = pausedInMenus;
 }
 
 TEST(GlobalFadeArrival, module_update_settles_readiness_once_after_initial_occupancy) {

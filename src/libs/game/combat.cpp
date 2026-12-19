@@ -2162,7 +2162,7 @@ void Combat::finishOwner(Creature &actor, int runEndRound, bool suppressScript) 
         // back after Cancel Combat), only auto-combat when switched on.
         if (coopcontrol::mayRunRoundScript(coopcontrol::observe(_game, actor))) {
             actor.runEndRoundScript();
-        } else if (actor.autoCombat() && !actor.hasUserActionsPending()) {
+        } else if (actor.autoCombat() && !actor.hasQueuedUserAction()) {
             // The generic AI decides the next round once the player's own
             // queued actions have run.
             actor.runAutoCombatRound();

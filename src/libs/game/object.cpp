@@ -1629,6 +1629,16 @@ bool Object::hasUserActionsPending() const {
     return _game.combat().hasPlayerOrder(*this);
 }
 
+bool Object::hasQueuedUserAction() const {
+    for (const auto &node : _actions.nodes) {
+        const auto &action = node->action;
+        if (action && action->isUserAction() && !action->isCompleted() && !action->isCancelled()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int Object::currentScriptAction() const {
     const auto executing = _executingActionNode.lock();
     std::optional<int> group;

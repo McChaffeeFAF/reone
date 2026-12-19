@@ -1976,6 +1976,7 @@ void Game::updateFrame(float frameTime) {
     // the world. The ticks below add the world's time they go through.
     _worldClockStep = 0.0f;
     if (_transition || _load) {
+        const Module *waitedIn = _module.get();
         if (continueTransition()) {
             // The area's music fades go on, as in a load's own frames.
             _areaMusic.updateMusicFade();
@@ -1983,6 +1984,15 @@ void Game::updateFrame(float frameTime) {
             return;
         }
         frameTime = 0.0f;
+        // Upstream's owed time: the module a transition could not leave goes
+        // through the time of the frame the transition was taken up in, on
+        // the world's clock. Ours gives it to the clock alone; the fixed
+        // ticks do not live through it again.
+        if (_module.get() == waitedIn) {
+            _worldClockStep += std::exchange(_worldTimeOwed, 0.0f);
+        } else {
+            _worldTimeOwed = 0.0f;
+        }
     }
     updatePad(frameTime);
     updateMouseLookPointer();
@@ -2354,6 +2364,12 @@ void Game::tick(float dt) {
     if (!_nextModule.empty()) {
         const std::weak_ptr<Module> source = _module;
         if (loadNextModule()) {
+            // The module waits with this tick not yet lived through on the
+            // world's clock; it is owed once the wait ends there.
+            if (isTransitionPending()) {
+                _worldClockStep -= worldStep;
+                _worldTimeOwed += worldStep;
+            }
             return;
         }
         // The tick's time passed before the module it arrives in was there.

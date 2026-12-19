@@ -114,7 +114,9 @@ void EmitterSceneNode::setController(uint16_t type, float value) {
         _lightningScale = value;
         break;
     case ControllerTypes::lightingSubDiv:
-        _lightningSubDiv = static_cast<int>(value);
+        // A bolt is never cut into fewer than one segment, however the key
+        // reaches the node (upstream's animation state sets it here too).
+        _lightningSubDiv = std::max(0, static_cast<int>(value));
         break;
     case ControllerTypes::sizeStart:
         _particleSize.start = value;

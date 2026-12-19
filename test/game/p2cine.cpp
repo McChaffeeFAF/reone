@@ -112,12 +112,15 @@ TEST(P2CineMovie, a_click_during_a_movie_finishes_it) {
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
     auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    ON_CALL(engine.resourceModule().movies(), exists(_)).WillByDefault(Return(true));
     EXPECT_CALL(engine.resourceModule().movies(), get("skip_me")).WillOnce(Return(movie));
     game.playVideo("skip_me");
     ASSERT_TRUE(game.movie());
 
     EXPECT_CALL(*movie, finish()).Times(1);
     game.handle(input::Event::newMouseButtonDown({input::MouseButton::Left, true, 1, 10, 10}));
+    // Upstream (ff88ab9fe): the release skips it, as in the games.
+    game.handle(input::Event::newMouseButtonUp({input::MouseButton::Left, false, 1, 10, 10}));
 }
 
 } // namespace

@@ -281,9 +281,11 @@ TEST_F(C04Test, battle_music_play_and_stop_switch_the_player_and_end_on_a_stinge
 TEST_F(C04Test, after_battle_music_fades_out_no_track_is_reported_until_the_background_returns) {
     auto &mixer = _engine.audioModule().mixer();
     std::vector<std::shared_ptr<AudioSource>> music;
-    ON_CALL(mixer, play(_, AudioType::Music, _, _, _, _, _, _))
-        .WillByDefault(Invoke([&music](std::shared_ptr<AudioClip> clip, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
-            auto source = std::make_shared<AudioSource>(std::move(clip));
+    // Upstream decodes music on a worker (0a4957555): the mixer is asked
+    // with playPending.
+    ON_CALL(mixer, playPending(_, AudioType::Music, _, _, _, _, _, _))
+        .WillByDefault(InvokeWithoutArgs([&music]() {
+            auto source = std::make_shared<AudioSource>(silentClip());
             source->startPaused(); // counts as playing without a device
             music.push_back(source);
             return source;

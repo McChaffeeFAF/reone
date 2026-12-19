@@ -162,11 +162,16 @@ void PartySelection::bindEventHandlers() {
     // Pointing at a portrait or a button gives it no keyboard: the keyboard
     // stays on the portrait last chosen, which pressing the button on a
     // portrait, or the keyboard coming onto one, chooses (see handle).
+    // Fork: a seat our K1-on-K2 ring or a layout lacks has no button.
     for (int npc = 0; npc < npcCount(); ++npc) {
-        getNpcButton(npc).setTakesKeyboardOnHover(false);
+        if (auto button = slotButton(slotOf(npc))) {
+            button->setTakesKeyboardOnHover(false);
+        }
     }
     for (const auto &button : {_controls.BTN_ACCEPT, _controls.BTN_BACK, _controls.BTN_DONE}) {
-        button->setTakesKeyboardOnHover(false);
+        if (button) {
+            button->setTakesKeyboardOnHover(false);
+        }
     }
 }
 
@@ -178,6 +183,11 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     _gui->setEventListener(*this);
     bindEventHandlers();
     _game.requestTutorialWindow(kPartySelectionTutorial);
+    if (isTSL() && _controls.LBL_TITLE) {
+        // Ours: the hosted and stand-alone screens share one GUI instance:
+        // each sets the title its own way when it opens.
+        _controls.LBL_TITLE->setVisible(!_hosted);
+    }
 
     _context = ctx;
     // Disabled, Back is also passed over by Escape (activateCancel).
@@ -278,6 +288,7 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
             if (npc >= 0 && party.isMemberAvailable(npc)) {
                 chooseNpc(npc);
                 break;
+
             }
         }
     }
@@ -465,7 +476,11 @@ std::optional<int> PartySelection::partyLockStrRef() const {
     }
     const Party &party = _game.party();
     auto player = party.player();
-    if (_game.module()->area()->isUnescapable() || (player && !player->isPlayerCreated())) {
+    // Ours: a screen with no module (the hosted menu's tests, a guest
+    // between modules) has no area to lock it.
+    const auto module = _game.module();
+    const bool unescapable = module && module->area() && module->area()->isUnescapable();
+    if (unescapable || (player && !player->isPlayerCreated())) {
         return kStrRefCannotChangeHere;
     }
     if (!party.isReadyToTravel()) {

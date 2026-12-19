@@ -79,6 +79,12 @@ MinigameSpec raceSpec() {
     spec.player.accelSecs = 25.0f;
     spec.player.numLoops = 1;
     spec.player.scripts.onCreate = "oncreate";
+    // Upstream: the area's speeds and tunnel replace what the creation script
+    // set of them as the session starts, so the race carries them too.
+    spec.player.maximumSpeed = 120.0f;
+    spec.player.accelPerSecond = 10.0f;
+    spec.player.tunnelXPos = 20.0f;
+    spec.player.tunnelXNeg = -20.0f;
     return spec;
 }
 
@@ -88,8 +94,9 @@ struct SwoopRig {
     QuietHost host;
     std::unique_ptr<MinigameSession> session;
 
-    SwoopRig() {
+    explicit SwoopRig(bool tsl = false) {
         session = std::make_unique<MinigameSession>(host);
+        session->setTSL(tsl);
         host.onScript = [this](const std::string &) {
             session->setPlayerSpeed(60.0f);
             session->setPlayerMaxSpeed(120.0f);
@@ -544,7 +551,8 @@ TEST(CoopMiniGameReplay, a_session_placed_from_the_state_draws_the_bike_where_th
 // The host's bike in mid-jump (TSL): the state carries its height, and the
 // guest's copy draws the bike at the same height.
 TEST(CoopMiniGameReplay, a_jump_on_the_host_is_drawn_at_its_height_on_the_guest) {
-    SwoopRig host;
+    // Upstream: only TSL's bikes jump.
+    SwoopRig host(true);
     host.session->setTunnelPos(glm::vec3(20.0f, 0.0f, 6.0f));
     host.session->setTunnelNeg(glm::vec3(-20.0f, 0.0f, 0.0f));
     float ground = host.session->offset().z;
@@ -559,6 +567,7 @@ TEST(CoopMiniGameReplay, a_jump_on_the_host_is_drawn_at_its_height_on_the_guest)
 
     QuietHost quiet;
     MinigameSession client(quiet);
+    client.setTSL(true);
     client.load(raceSpec(), course(), {}, {});
     applyMiniGameState(client, wire);
     EXPECT_NEAR(host.session->offset().z, client.offset().z, 1e-3f);

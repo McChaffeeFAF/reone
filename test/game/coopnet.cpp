@@ -1913,7 +1913,7 @@ TEST_F(CoopCompanionCombatTest, a_guest_s_walk_runs_under_attack_and_the_charact
     auto walk = _trask->actions().front();
     EXPECT_EQ(ActionType::MoveToLocation, walk->type());
     EXPECT_TRUE(walk->isUserAction()) << "the player's order: the round AI waits for it";
-    EXPECT_TRUE(_trask->hasUserActionsPending());
+    EXPECT_TRUE(_trask->hasQueuedUserAction()) << "upstream's hasUserActionsPending answers for combat orders only";
 
     // Under attack the whole time: nothing replaces or jumps ahead of the walk.
     idle(4.0f);
@@ -2708,6 +2708,7 @@ TEST_F(CoopSessionTest, a_movie_as_the_module_opens_keeps_its_opening_window_ope
 
     TestCoopSession::ageModule(*_session, 30.0f);
     auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    ON_CALL(_engine.resourceModule().movies(), exists(_)).WillByDefault(Return(true));
     EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillRepeatedly(Return(movie));
     _game->playVideo("01a");
     _session->pollNetwork();
