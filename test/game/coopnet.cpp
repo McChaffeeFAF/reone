@@ -58,6 +58,7 @@
 #include "reone/game/cameo.h"
 #include "reone/game/coopcast.h"
 #include "reone/game/coopstandin.h"
+#include "reone/game/dedicatedgame.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/game/game.h"
@@ -7345,6 +7346,35 @@ TEST_F(CoopSessionTest, a_load_that_ended_outside_a_tick_is_seen_before_the_next
     tick();
     EXPECT_TRUE(moduleGenerations(_client).empty()) << "one load is one generation";
     EXPECT_TRUE(_session->conversationHeld());
+}
+
+// A warp overrides the transition under way, which would then go on over the
+// module the warp loaded: the dedicated host's waits for it to end.
+TEST_F(CoopNetTest, a_dedicated_host_does_not_warp_while_a_transition_is_under_way) {
+    TestGameModule::setRuntimeSessionPlayable(*_game, true);
+    _game->party().setActualPlayer(_player);
+    std::vector<std::string> commands;
+    DedicatedGameBackend backend(*_game, [&commands](const std::string &command) {
+        commands.push_back(command);
+        return true;
+    });
+    std::string error;
+    ASSERT_TRUE(backend.startNewGame("tar_m02aa", error));
+    commands.clear();
+
+    TestGameModule::setTransitionWaiting(*_game, true);
+    ASSERT_TRUE(_game->isTransitionPending());
+    EXPECT_FALSE(backend.worldReady());
+    EXPECT_TRUE(commands.empty()) << "no warp yet";
+
+    TestGameModule::setTransitionWaiting(*_game, false);
+    EXPECT_FALSE(backend.worldReady()) << "the warp loads";
+    EXPECT_EQ(std::vector<std::string> {"warp tar_m02aa"}, commands);
+
+    TestGameModule::setTransitionWaiting(*_game, true);
+    EXPECT_FALSE(backend.worldReady()) << "no players into a module being left";
+    TestGameModule::setTransitionWaiting(*_game, false);
+    EXPECT_TRUE(backend.worldReady());
 }
 
 // Row 10: a late-loading guest gets each clip at the host's time now.

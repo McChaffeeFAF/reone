@@ -350,6 +350,8 @@ public:
     static void letConversationsSpeak(Game &game);
     static void setDialogGUI(Game &game, std::unique_ptr<DialogGUI> dialog);
     static void raiseTimingDiscontinuity(Game &game);
+    /** A scheduled transition was taken up and waits for its destination (isTransitionPending). */
+    static void setTransitionWaiting(Game &game, bool waiting);
     /** One simulation tick passes, as far as tickCount() tells (co-op snapshots carry it). */
     static void advanceTick(Game &game);
     static int loadFrames(const Game &game);

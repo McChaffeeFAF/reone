@@ -73,6 +73,12 @@ bool DedicatedGameBackend::startNewGame(const std::string &module, std::string &
 }
 
 bool DedicatedGameBackend::worldReady() {
+    // A transition waiting for its destination leaves its source playable. A
+    // warp now would be loaded over by it, and players would join a module
+    // about to be left.
+    if (_game.isTransitionPending()) {
+        return false;
+    }
     if (_game.saveEligibility(false) != SaveEligibilityReason::None || _game.currentScreen() != Game::Screen::InGame) {
         return false;
     }

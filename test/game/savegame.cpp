@@ -127,6 +127,10 @@ void reone::game::TestGameModule::setRuntimeSessionPlayable(
     game._runtimeSessionPlayable = playable;
 }
 
+void reone::game::TestGameModule::setTransitionWaiting(Game &game, bool waiting) {
+    game._transition = waiting ? std::make_unique<Game::TransitionRequest>() : nullptr;
+}
+
 void reone::game::TestGameModule::clearSnapshotModule(Game &game) {
     game._module.reset();
 }
