@@ -7314,6 +7314,39 @@ TEST_F(CoopSessionTest, a_conversation_right_after_a_load_waits_for_a_guest_stil
     EXPECT_EQ(1u, _session->statusJson().at("standIns").as_object().at("conversationsHeld").to_number<uint64_t>());
 }
 
+// A load read over several frames ends outside a tick (Game::updateFrame), and
+// so does a warp from the console: the module's opening conversation can start
+// before that frame's first tick has ended.
+TEST_F(CoopSessionTest, a_load_that_ended_outside_a_tick_is_seen_before_the_next_tick) {
+    SessionOnGame on(*_game, _session);
+    _client.autoAck = false; // the guest is still loading: it acknowledges nothing
+    _client.send(hello());
+    exchange();
+    tick();
+    auto first = moduleGenerations(_client);
+    ASSERT_EQ(1u, first.size());
+
+    auto area = _game->newArea();
+    TestGameModule::replaceActiveModule(*_game, area);
+    _client.inbox.clear();
+    exchange(); // the frame's poll, before its ticks
+    auto next = moduleGenerations(_client);
+    ASSERT_EQ(1u, next.size()) << "the guest is told of the new module at once";
+    EXPECT_EQ(first[0] + 1, next[0]);
+
+    auto npc = _game->newCreature();
+    npc->setTag("carth");
+    area->add(npc);
+    EXPECT_CALL(_engine.resourceModule().gffs(), get("scenes_wake", ResType::Dlg)).Times(0);
+    _game->startDialog(npc, "scenes_wake");
+    EXPECT_TRUE(_session->conversationHeld()) << "the opening waits for the guest";
+
+    _client.inbox.clear();
+    tick();
+    EXPECT_TRUE(moduleGenerations(_client).empty()) << "one load is one generation";
+    EXPECT_TRUE(_session->conversationHeld());
+}
+
 // Row 10: a late-loading guest gets each clip at the host's time now.
 TEST(CoopAnimationTest, a_clip_goes_at_the_host_s_time_while_the_client_has_no_base_and_on_drift_after) {
     net::EntityState sent;

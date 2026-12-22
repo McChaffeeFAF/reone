@@ -341,6 +341,10 @@ void CoopSession::hostLogSendQueues() {
 
 void CoopSession::pollNetwork() {
     if (isHost()) {
+        // A load can end outside a tick (one read over several frames, a
+        // console warp): seen here, before the frame's messages and ticks act
+        // on the new module as if it were the old one. afterTick sees the rest.
+        hostDetectModuleChange();
         hostKeepOpeningThroughMovie();
     }
     if (isClient() && _moduleHeld && _guestSent) {
