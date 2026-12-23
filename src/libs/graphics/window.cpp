@@ -214,6 +214,11 @@ void Window::present(bool vsync) {
 }
 
 void Window::setRelativeMouseMode(bool isRelative) {
+    // The desktop's one mouse belongs to whoever is at the computer: a hidden
+    // window takes no hold of it.
+    if (_options.headless) {
+        return;
+    }
     SDL_SetWindowRelativeMouseMode(_window, isRelative);
 }
 
@@ -230,6 +235,11 @@ glm::ivec2 Window::pixelSize() const {
 }
 
 void Window::warpMouse(float x, float y) {
+    // SDL moves the desktop's pointer even for a hidden window, which never
+    // hears that it lost the focus and so passes for focused.
+    if (_options.headless) {
+        return;
+    }
     SDL_WarpMouseInWindow(_window, x, y);
 }
 

@@ -569,8 +569,8 @@ int Engine::run() {
             _pointer->setOverlayHoldsMouse(_overlayHoldsMouse);
             syncPointer(false);
             // The cursor is moved once the mouse is free to go there (upstream).
-            // Only while the window has focus: a headless or background engine
-            // never moves the desktop's pointer.
+            // Only while the window has focus: a background engine never moves
+            // the desktop's pointer, nor does a headless one (Window::warpMouse).
             if (auto warp = _game->consumePointerWarp()) {
                 if (_focus.focused()) {
                     const glm::vec2 position = windowFromScreen(warp->x, warp->y);
